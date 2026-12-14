@@ -179,3 +179,9 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# === instagram-analyzer: 실제 데이터와 비밀 정보는 절대 커밋하지 않는다 ===
+data/
+*.db
+.env
+.streamlit/secrets.toml
