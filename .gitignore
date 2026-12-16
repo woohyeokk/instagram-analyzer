@@ -185,3 +185,4 @@ data/
 *.db
 .env
 .streamlit/secrets.toml
+captures/
