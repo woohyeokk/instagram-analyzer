@@ -5,9 +5,13 @@
 """
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from instagram_analyzer import renames
+from instagram_analyzer.renames import Pair
 
 Usernames = frozenset[str]
+Pairs = frozenset[Pair]
 
 
 class SnapshotNotFoundError(Exception):
@@ -45,6 +49,13 @@ class Changes:
     # unfollowed 중 이후 스냅샷의 recently_unfollowed에도 있는 계정(표시용).
     # unfollowed를 계산할 수 없거나 recently_unfollowed가 없으면 None
     unfollowed_in_recent: Usernames | None
+    # 아이디 변경(docs/rename-design.md). 팔로워·팔로잉 둘 다 비교 불가일 때만 None.
+    # 확정된 쌍(이전 아이디, 이후 아이디). 위 네 결과에서 이미 뺐다
+    renamed: Pairs | None = field(default=frozenset())
+    # 확정·거절하지 않은 후보 쌍. 위 결과에서 빼지 않는다
+    rename_candidates: Pairs | None = field(default=frozenset())
+    # 같은 시각에 사라진·새 계정이 여럿이라 쌍을 만들지 않은 시각 수
+    ambiguous_renames: int | None = 0
 
 
 def list_snapshots(conn: sqlite3.Connection) -> list[Snapshot]:
@@ -108,13 +119,61 @@ def get_changes(conn: sqlite3.Connection, before_id: int, after_id: int) -> Chan
     new_followers = _usernames(conn, after_id, "followers")
     old_following = _usernames(conn, before_id, "following")
     new_following = _usernames(conn, after_id, "following")
-    unfollowed = _minus(old_following, new_following)
+    found = renames.scan(conn, before_id, after_id)
+    saved = renames.statuses(conn)
+    confirmed = [pair for pair, status in saved.items() if status == "confirmed"]
+
+    # 확정된 쌍은 사라진 쪽과 새 쪽에서 함께 뺀다. 확정은 같은 사람이라는 사용자 판단이므로
+    # 이번 비교의 팔로우 시각이 다르거나 후보로 찾은 섹션이 아니어도 뺀다.
+    renamed: set[Pair] = set()
+    gained_followers, lost_followers = _without_renamed(
+        _minus(new_followers, old_followers),
+        _minus(old_followers, new_followers),
+        confirmed,
+        renamed,
+    )
+    gained_following, unfollowed = _without_renamed(
+        _minus(new_following, old_following),
+        _minus(old_following, new_following),
+        confirmed,
+        renamed,
+    )
+    available = found.available
     return Changes(
-        new_followers=_minus(new_followers, old_followers),
-        new_following=_minus(new_following, old_following),
-        lost_followers=_minus(old_followers, new_followers),
+        new_followers=gained_followers,
+        new_following=gained_following,
+        lost_followers=lost_followers,
         unfollowed=unfollowed,
         unfollowed_in_recent=_both(
             unfollowed, _usernames(conn, after_id, "recently_unfollowed")
         ),
+        renamed=frozenset(renamed) if available else None,
+        rename_candidates=(
+            frozenset(
+                pair
+                for pair in found.pairs
+                if saved.get(pair, "candidate") == "candidate"
+            )
+            if available
+            else None
+        ),
+        ambiguous_renames=found.ambiguous,
     )
+
+
+def _without_renamed(
+    gained: Usernames | None,
+    lost: Usernames | None,
+    confirmed: list[Pair],
+    renamed: set[Pair],
+) -> tuple[Usernames | None, Usernames | None]:
+    """확정된 쌍 중 이전 아이디가 lost에, 이후 아이디가 gained에 있는 것을 뺀다."""
+    if gained is None or lost is None:
+        return gained, lost
+    remaining_gained, remaining_lost = set(gained), set(lost)
+    for old, new in confirmed:
+        if old in remaining_lost and new in remaining_gained:
+            remaining_lost.remove(old)
+            remaining_gained.remove(new)
+            renamed.add((old, new))
+    return frozenset(remaining_gained), frozenset(remaining_lost)

@@ -5,9 +5,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-_SCHEMA = (
+# 버전 1: 내보내기 ZIP 저장 (3단계)
+_SCHEMA_V1 = (
     """
     CREATE TABLE imports (
         id            INTEGER PRIMARY KEY,
@@ -63,8 +64,36 @@ _SCHEMA = (
         ifnull(text, '')
     )
     """,
-    f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
+
+# 버전 2: 아이디 변경 후보와 사용자 결정 (5단계, docs/rename-design.md)
+_SCHEMA_V2 = (
+    """
+    CREATE TABLE username_links (
+        id             INTEGER PRIMARY KEY,
+        old_account_id INTEGER NOT NULL REFERENCES accounts (id),
+        new_account_id INTEGER NOT NULL REFERENCES accounts (id),
+        status         TEXT NOT NULL DEFAULT 'candidate'
+                       CHECK (status IN ('candidate', 'confirmed', 'rejected')),
+        found_at       TEXT NOT NULL,
+        decided_at     TEXT,
+        UNIQUE (old_account_id, new_account_id)
+    )
+    """,
+    """
+    CREATE TABLE username_link_evidence (
+        link_id          INTEGER NOT NULL REFERENCES username_links (id),
+        section          TEXT NOT NULL,
+        before_import_id INTEGER NOT NULL REFERENCES imports (id),
+        after_import_id  INTEGER NOT NULL REFERENCES imports (id),
+        event_time       TEXT,
+        PRIMARY KEY (link_id, section, before_import_id, after_import_id)
+    )
+    """,
+)
+
+# 버전 n으로 올리는 문장들. 새 DB는 1부터 차례로 모두 실행한다.
+_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}
 
 
 class SchemaVersionError(Exception):
@@ -85,7 +114,10 @@ def transaction(conn: sqlite3.Connection) -> Iterator[None]:
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
-    """DB를 열고, 새 파일이면 스키마를 만든다. 쓰기는 transaction()으로 묶는다."""
+    """DB를 열고, 새 파일이면 스키마를 만들고, 예전 버전이면 최신 버전으로 올린다.
+
+    버전 올리기는 테이블 추가만 하므로 기존 데이터는 그대로다. 쓰기는 transaction()으로 묶는다.
+    """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # isolation_level=None: 트랜잭션 시작과 끝을 transaction()에서만 정한다.
@@ -93,14 +125,17 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     try:
         conn.execute("PRAGMA foreign_keys = ON")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version == 0:
-            with transaction(conn):
-                for statement in _SCHEMA:
-                    conn.execute(statement)
-        elif version != SCHEMA_VERSION:
+        if not 0 <= version <= SCHEMA_VERSION:
             raise SchemaVersionError(
                 f"지원하지 않는 DB 버전입니다: {version} (지원 버전 {SCHEMA_VERSION})"
             )
+        if version < SCHEMA_VERSION:
+            # 모든 단계를 한 트랜잭션으로: 중간에 실패하면 원래 버전 그대로 남는다.
+            with transaction(conn):
+                for step in range(version + 1, SCHEMA_VERSION + 1):
+                    for statement in _MIGRATIONS[step]:
+                        conn.execute(statement)
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         conn.close()
         raise

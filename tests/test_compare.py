@@ -53,6 +53,10 @@ def test_changes_between_two_snapshots(conn, snap):
         lost_followers={A},
         unfollowed={C, D},
         unfollowed_in_recent={C},
+        # 가짜 항목은 팔로우 시각이 모두 같다. 팔로워는 1:1이라 후보,
+        # 팔로잉은 사라진 계정이 둘(C, D)이라 모호함
+        rename_candidates={(A, C)},
+        ambiguous_renames=1,
     )
 
 
@@ -169,5 +173,6 @@ def test_command_compares_latest_two(run, snap):
         "새 팔로잉: 0명",
         "사라진 팔로워: 비교 불가",
         "내가 언팔로우한 계정: 2명 (최근 언팔로우 목록에도 있음: 1명)",
+        "아이디 변경 확정 0쌍, 후보 0쌍(모호함 0)",
     ]
     assert "example" not in output.out

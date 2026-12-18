@@ -50,6 +50,14 @@ def _print_changes(conn: sqlite3.Connection, before_id: int, after_id: int) -> N
     if changes.unfollowed is not None:
         note = f" (최근 언팔로우 목록에도 있음: {_count(changes.unfollowed_in_recent)})"
     print(f"내가 언팔로우한 계정: {_count(changes.unfollowed)}{note}")
+    if changes.renamed is None or changes.rename_candidates is None:
+        print("아이디 변경: 비교 불가")
+    else:
+        print(
+            f"아이디 변경 확정 {len(changes.renamed)}쌍, "
+            f"후보 {len(changes.rename_candidates)}쌍"
+            f"(모호함 {changes.ambiguous_renames})"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
