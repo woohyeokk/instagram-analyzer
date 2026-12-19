@@ -218,10 +218,10 @@ def title(at):
 def test_switching_shows_other_account(two):
     at = open_tab()
     assert followers(at) == "20명"
-    assert menu(at) == ["관계", "랭킹", "가져오기", "좋아요 붙여넣기", "설정"]
+    assert menu(at) == ["관계", "랭킹", "지표", "가져오기", "좋아요 붙여넣기", "설정"]
     choose(at, two)
     assert followers(at) == "3명"
-    assert menu(at) == ["관계", "가져오기", "설정"]
+    assert menu(at) == ["관계", "지표", "가져오기", "설정"]
     rerun(at.switch_page("screens/imports.py"))
     assert not [b for b in at.button if b.key == "api_sync"]
     assert list(at.dataframe[-1].value["팔로워"]) == ["3"]

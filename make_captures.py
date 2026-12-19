@@ -2,7 +2,7 @@
 
 Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
 
-사용법: python make_captures.py [--step 6|7|8|9|10|extra] [--data-dir <빈 폴더>]
+사용법: python make_captures.py [--step 6|7|8|9|10|11|extra] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -22,11 +22,12 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Locator, Page, expect, sync_playwright  # noqa: E402
 
 from instagram_analyzer import graph_api  # noqa: E402
 from instagram_analyzer.db import connect  # noqa: E402
 from instagram_analyzer.import_flow import import_upload  # noqa: E402
+from instagram_analyzer.metrics import load_snapshot_points, snapshot_table  # noqa: E402
 from instagram_analyzer.ranking import (  # noqa: E402
     MONTHS,
     change_label,
@@ -44,6 +45,8 @@ from instagram_analyzer.settings import (  # noqa: E402
 from tests.fixtures.export_zip import write_zip  # noqa: E402
 from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME, FakeGraph  # noqa: E402
 from tests.fixtures.likes import sample_html  # noqa: E402
+from tests.fixtures.metrics import TODAY as METRICS_TODAY  # noqa: E402
+from tests.fixtures.metrics import make_metrics_data  # noqa: E402
 from tests.fixtures.ranking import TODAY, make_ranking_data  # noqa: E402
 from tests.fixtures.two_accounts import (  # noqa: E402
     FIRST,
@@ -125,6 +128,26 @@ def capture(page: Page, name: str, width: int = WIDTH) -> None:
     page.set_viewport_size({"width": width, "height": max(700, int(height) + 10)})
     page.wait_for_timeout(800)  # 창 크기가 바뀐 뒤 표가 다시 그려질 시간
     page.screenshot(path=CAPTURES / name)
+    print(f"저장: captures/{name}")
+
+
+def capture_part(page: Page, part: Locator, name: str) -> None:
+    """화면의 한 부분만 찍는다."""
+    expect(page.get_by_test_id("stStatusWidget")).to_have_count(0, timeout=20_000)
+    page.mouse.move(0, 0)
+    page.set_viewport_size({"width": WIDTH, "height": 2600})  # 그 부분이 한 화면에 들어오게
+    page.wait_for_timeout(800)
+    box = part.bounding_box()
+    margin = 12  # 위쪽 칸의 테두리가 들어오지 않을 만큼
+    page.screenshot(
+        path=CAPTURES / name,
+        clip={
+            "x": box["x"] - margin,
+            "y": box["y"] - margin,
+            "width": box["width"] + margin * 2,
+            "height": box["height"] + margin * 2,
+        },
+    )
     print(f"저장: captures/{name}")
 
 
@@ -289,20 +312,7 @@ def take_step_10(page: Page, url: str, data_dir: Path) -> None:
     page.reload()  # 저장 직후 알림 없이, 저장된 상태만 보이게 한다
     section = page.locator(".st-key-ranking_settings")
     expect(section.get_by_text("example_user08")).to_be_visible(timeout=20_000)
-    page.set_viewport_size({"width": WIDTH, "height": 1600})  # 랭킹 부분이 한 화면에 들어오게
-    page.wait_for_timeout(800)
-    box = section.bounding_box()
-    margin = 12  # 위쪽 칸의 테두리가 들어오지 않을 만큼
-    page.screenshot(
-        path=CAPTURES / "10-ranking-settings.png",
-        clip={
-            "x": box["x"] - margin,
-            "y": box["y"] - margin,
-            "width": box["width"] + margin * 2,
-            "height": box["height"] + margin * 2,
-        },
-    )
-    print("저장: captures/10-ranking-settings.png")
+    capture_part(page, section, "10-ranking-settings.png")
 
     page.goto(f"{url}/ranking")
     expect(page.get_by_text("명 표시 / 전체")).to_be_visible(timeout=20_000)
@@ -310,6 +320,39 @@ def take_step_10(page: Page, url: str, data_dir: Path) -> None:
     expect(page.get_by_text("2026-11-20 ~ 2026-12-19")).to_be_visible()
     capture(page, "10-ranking.png", width=1500)  # 마지막 열(이전 아이디)까지 보이게
     print_rankings(data_dir)
+
+
+def take_step_11(page: Page, url: str, data_dir: Path) -> None:
+    page.goto(f"{url}/metrics")
+    posts = page.locator(".st-key-metrics_posts")
+    charts = page.get_by_test_id("stVegaLiteChart")
+    expect(charts).to_have_count(7, timeout=20_000)
+    print("[지표 화면]")
+    print("  " + page.get_by_test_id("stMain").inner_text().replace("\n", "\n  "))
+    with closing(connect(data_dir / "app.db")) as conn:  # 표는 canvas라 화면과 같은 함수로 출력한다
+        table = snapshot_table(load_snapshot_points(conn))
+    print("[① 표]")
+    for row in (tuple(table), *zip(*table.values(), strict=True)):
+        print("  " + " | ".join(row))
+    box = page.get_by_role("combobox", name="게시물별 추이")
+    box.click()
+    box.press_sequentially("#7")  # 받은 기록이 여럿인 게시물
+    option = page.get_by_role("option")
+    expect(option).to_have_count(1)
+    option.click()
+    expect(posts.get_by_text("2026-10-17 21:00").first).to_be_visible(timeout=20_000)
+    capture_part(page, posts, "11-metrics-posts.png")
+    # ①②③만 남긴다. ④는 위에서 따로 찍었다
+    posts.evaluate("element => { element.style.display = 'none'; }")
+    capture(page, "11-metrics.png")
+
+    page.goto(f"{url}/settings")
+    page.get_by_role("button", name="백업 만들기").click()
+    section = page.locator(".st-key-backup_settings")
+    expect(section.get_by_text("확인 완료")).to_be_visible(timeout=20_000)
+    print("[백업]")
+    print("  " + section.inner_text().replace("\n", "\n  "))
+    capture_part(page, section, "11-backup.png")
 
 
 def sidebar_text(page: Page) -> str:
@@ -351,6 +394,7 @@ STEPS = {
     "8": take_step_8,
     "9": take_step_9,
     "10": take_step_10,
+    "11": take_step_11,
     "extra": take_extra,
 }
 
@@ -369,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="가짜 데이터로 화면 캡처 만들기")
     parser.add_argument("--data-dir", type=Path, help="가짜 데이터를 만들 빈 폴더")
     parser.add_argument(
-        "--step", choices=STEPS, default="10", help="캡처할 개발 단계"
+        "--step", choices=STEPS, default="11", help="캡처할 개발 단계"
     )
     args = parser.parse_args(argv)
     # 출력 인코딩(cp949 등)에 없는 글자 때문에 캡처가 멈추지 않게 한다.
@@ -392,6 +436,13 @@ def main(argv: list[str] | None = None) -> int:
             make_ranking_data(data_dir, Path(temp), graph)
             # 블로그 글 날짜와 맞게 기준일을 고정한다. 가짜 데이터의 날짜도 여기에 맞췄다.
             with running_app(data_dir, FAKE_TODAY=TODAY.isoformat()) as url:
+                take(args.step, url, data_dir)
+            return 0
+        if args.step == "11":
+            graph = FakeGraph()
+            graph_api._send = graph.send
+            make_metrics_data(data_dir, Path(temp), graph)
+            with running_app(data_dir, FAKE_TODAY=METRICS_TODAY.isoformat()) as url:
                 take(args.step, url, data_dir)
             return 0
         before_zip = write_zip(Path(temp) / BEFORE_NAME, before_files())

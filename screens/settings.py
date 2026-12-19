@@ -1,19 +1,36 @@
-"""설정 화면. Graph API 토큰(값은 일부도 보여주지 않는다)과 랭킹의 가중치·제외 목록.
+"""설정 화면. Graph API 토큰(값은 일부도 보여주지 않는다), 랭킹의 가중치·제외 목록, 백업.
 
 세션 값
   settings_notice  다음에 그릴 때 한 번 보일 (종류, 문장)
   token_round      저장한 뒤 입력칸을 비우기 위해 바꾸는 번호
   ranking_notice   랭킹 부분에 한 번 보일 (종류, 문장)
   ranking_round    저장한 값을 랭킹 입력칸에 다시 채우기 위해 바꾸는 번호
+  backup_notice    백업 부분에 한 번 보일 (종류, 문장)
+  backup_round     백업 폴더 입력칸을 비우기 위해 바꾸는 번호
 """
 
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import streamlit as st
 
+from instagram_analyzer import kst
 from instagram_analyzer.account_session import data_dir, folder_label
+from instagram_analyzer.backup import (
+    BackupError,
+    backup_source,
+    backup_table,
+    create_backup,
+    last_backup_text,
+    list_backups,
+    load_folder,
+    location_label,
+    reset_folder,
+    save_folder,
+    size_text,
+)
 from instagram_analyzer.graph_api import GraphApiError
 from instagram_analyzer.import_flow import error_message
 from instagram_analyzer.kst import format_kst
@@ -184,6 +201,101 @@ def show_ranking_settings(folder: Path) -> None:
     show_excluded(folder, settings, number)
 
 
+# ---- 백업 ----
+
+
+def backup_error(error: Exception) -> str:
+    return str(error) if isinstance(error, BackupError) else error_message(error)
+
+
+def show_backup_button(root: Path, folder: Path | None) -> None:
+    if not st.button(
+        "백업 만들기", key="create_backup", type="primary", icon=":material/archive:"
+    ):
+        return
+    try:
+        with st.spinner("백업을 만들고 확인하는 중..."):
+            result = create_backup(root, folder, kst.now())
+    except (BackupError, sqlite3.Error, OSError) as error:
+        st.error(f"백업하지 못했습니다. {backup_error(error)}")
+        return
+    made = (
+        f"`{location_label(folder)}\\{result.name}`"
+        f" · 파일 {result.file_count:,}개 · {size_text(result.size)}"
+    )
+    st.session_state["backup_notice"] = (
+        ("error", f"백업을 만들었지만 확인에 실패했습니다: {result.problem}  \n{made}")
+        if result.problem
+        else ("success", f"백업을 만들었습니다. 확인 완료  \n{made}")
+    )
+    st.rerun()
+
+
+def show_backup_list(root: Path, folder: Path | None) -> None:
+    try:
+        backups = list_backups(root, folder)
+    except OSError as error:
+        st.error(error_message(error))
+        return
+    st.markdown(f"**{last_backup_text(backups, kst.today())}** · 백업 {len(backups):,}개")
+    if backups:
+        st.dataframe(
+            backup_table(backups), hide_index=True, height=min(38 + 35 * len(backups), 250)
+        )
+
+
+def show_backup_folder(root: Path, folder: Path | None) -> None:
+    state = st.session_state
+    st.markdown(f"**백업 폴더**: `{location_label(folder)}`" + " (기본)" * (folder is None))
+    if folder is None:
+        st.caption(
+            "기본 위치는 같은 PC 안이라 PC가 고장 나면 백업도 함께 잃습니다. "
+            "백업 파일을 외장 드라이브나 클라우드 폴더로 복사해 두세요."
+        )
+    with st.form("backup_folder_form"):
+        text = st.text_input(
+            "백업 폴더 바꾸기",
+            key=f"backup_folder_{state.get('backup_round', 0)}",
+            placeholder="예: E:\\instagram-backup",
+        )
+        left, right, _ = st.columns([1, 1, 3])
+        saved = left.form_submit_button("폴더 저장", key="save_backup_folder", width="stretch")
+        reset = right.form_submit_button(
+            "기본 위치로", key="reset_backup_folder", width="stretch"
+        )
+    if not saved and not reset:
+        return
+    try:
+        if saved:
+            save_folder(root, text)
+        else:
+            reset_folder(root)
+    except (BackupError, OSError) as error:
+        st.error(backup_error(error))
+        return
+    state["backup_notice"] = ("success", "백업 폴더를 바꿨습니다. 전에 만든 백업은 옮기지 않습니다.")
+    state["backup_round"] = state.get("backup_round", 0) + 1
+    st.rerun()
+
+
+def show_backup() -> None:
+    st.subheader("백업", anchor=False)
+    st.caption(
+        "모든 계정의 데이터를 ZIP 파일 하나로 만듭니다. 토큰은 넣지 않습니다. "
+        "버튼을 눌렀을 때만 만듭니다."
+    )
+    if notice := st.session_state.pop("backup_notice", None):
+        getattr(st, notice[0])(notice[1])
+    root, folder = backup_source(), None
+    try:
+        folder = load_folder(root)
+    except (BackupError, OSError) as error:
+        st.warning(f"{backup_error(error)} 지금은 기본 위치를 씁니다. 폴더를 다시 저장하세요.")
+    show_backup_button(root, folder)
+    show_backup_list(root, folder)
+    show_backup_folder(root, folder)
+
+
 st.title("설정", anchor=False)
 st.caption("Instagram Graph API 연결")
 if notice := st.session_state.pop("settings_notice", None):
@@ -193,3 +305,5 @@ show_form(data_dir())
 if token_path(data_dir()).exists():  # 랭킹 화면과 같은 규칙: 토큰이 있는 계정만
     with st.container(key="ranking_settings"):
         show_ranking_settings(data_dir())
+with st.container(key="backup_settings"):
+    show_backup()

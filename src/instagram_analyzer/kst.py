@@ -5,9 +5,14 @@ from datetime import UTC, date, datetime, timedelta, timezone
 KST = timezone(timedelta(hours=9))
 
 
+def now() -> datetime:
+    """지금(한국 시간)."""
+    return datetime.now(KST)
+
+
 def today() -> date:
     """오늘(한국 날짜)."""
-    return datetime.now(KST).date()
+    return now().date()
 
 
 def to_kst(stored: str) -> datetime:

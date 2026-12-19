@@ -67,7 +67,7 @@ def filled(graph, data_dir, tmp_path):
 def test_ranking_screen(filled, open_page):
     at = open_page("ranking")
     assert at.title[0].value == "랭킹"
-    assert menu(at) == ["관계", "랭킹", "가져오기", "좋아요 붙여넣기", "설정"]
+    assert menu(at) == ["관계", "랭킹", "지표", "가져오기", "좋아요 붙여넣기", "설정"]
     shown = texts(at)
     assert "**이번 구간** 2026-11-20 ~ 2026-12-19 · **비교 구간** 2026-10-20 ~ 2026-11-19" in shown
     assert "붙여넣은 게시물 6개 / 전체 게시물 9개만 반영" in shown
@@ -122,7 +122,7 @@ def test_ranking_is_hidden_without_token(graph, tmp_path):
     assert at.title[0].value == "랭킹"
     rerun(at.button(key=f"choose_{second}").click())
     assert at.title[0].value == "관계"
-    assert menu(at) == ["관계", "가져오기", "설정"]
+    assert menu(at) == ["관계", "지표", "가져오기", "설정"]
     rerun(at.switch_page("screens/settings.py"))
     assert "랭킹" not in [s.value for s in at.subheader]
     rerun(at.button(key=f"choose_{MAIN}").click())

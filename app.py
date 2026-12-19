@@ -49,10 +49,16 @@ RANKING = st.Page(
     url_path="ranking",
 )
 TOKEN_PAGES = (RANKING, LIKES)  # 토큰이 있는 계정에만 보이는 화면
-# 새 화면(지표)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
+# 새 화면은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
 PAGES = [
     RELATIONS,
     RANKING,
+    st.Page(
+        "screens/metrics.py",
+        title="지표",
+        icon=":material/monitoring:",
+        url_path="metrics",
+    ),
     st.Page(
         "screens/imports.py",
         title="가져오기",
