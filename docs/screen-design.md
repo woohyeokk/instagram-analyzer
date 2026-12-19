@@ -15,7 +15,7 @@ src/instagram_analyzer/
   import_flow.py        가져오기 흐름: ZIP 저장 위치, 가져오기, 비교, 새 ZIP 찾기, 표
 ```
 
-- 새 화면(랭킹·지표·설정)은 `screens/`에 파일을 만들고 `app.py`의 `PAGES`에 한 줄을 더한다.
+- 새 화면(랭킹·지표)은 `screens/`에 파일을 만들고 `app.py`의 `PAGES`에 한 줄을 더한다.
 - 계산은 `compare`·`renames`·`importer`의 함수를 그대로 쓴다. 화면 파일에는 계산을 두지 않는다.
 - 데이터 폴더는 기본이 저장소의 `data/`이고, 환경 변수 `INSTAGRAM_ANALYZER_DATA_DIR`로 바꿀 수 있다(테스트·캡처용). 기존 명령(`import_export.py` 등)은 이 변수를 쓰지 않는다.
 - DB 연결은 화면을 그릴 때마다 열고 닫는다. DB에 쓰는 때는 ZIP 가져오기, 후보 저장, 확정·거절뿐이다. DB 파일이 없으면 화면을 여는 것만으로 만들지 않는다.
@@ -83,11 +83,11 @@ src/instagram_analyzer/
 
 ## 이번에 넣지 않은 것
 
-- **Graph API로 새로 받기**: 연결이 7단계라서 그 이후에 가져오기 화면에 버튼으로 추가한다.
-- **랭킹·지표·설정 화면**: 계산할 데이터가 아직 없다. 8~11단계에서 추가한다.
+- **Graph API로 새로 받기, 설정 화면**: 7단계에서 추가했다(`docs/api-design.md`).
+- **랭킹·지표 화면**: 계산할 데이터가 아직 없다. 8~11단계에서 추가한다.
 - **내 활동(`my_activity`)의 아이디 변경 중복 처리**: 랭킹 단계(10단계)에서 확정 쌍으로 합친다.
 - **자동 백업**: 11단계.
 
 ## 캡처
 
-`python make_captures.py`가 `tests/fixtures/two_snapshots.py`의 가짜 ZIP 두 개로 임시 폴더에 데이터를 만들고, 앱을 띄워 `captures/`에 저장한다. 데이터 폴더가 저장소의 `data/`이면 실행을 거부한다.
+`python make_captures.py --step 6`이 `tests/fixtures/two_snapshots.py`의 가짜 ZIP 두 개로 임시 폴더에 데이터를 만들고, 앱을 띄워 `captures/`에 저장한다. 데이터 폴더가 저장소의 `data/`이면 실행을 거부한다.

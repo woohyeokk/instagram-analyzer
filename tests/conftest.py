@@ -5,11 +5,36 @@ from datetime import UTC, datetime
 
 import pytest
 
+from instagram_analyzer import graph_api
 from instagram_analyzer.db import connect
 from instagram_analyzer.importer import import_zip
 from tests.fixtures.export_zip import write_zip
+from tests.fixtures.graph_api import FakeGraph
 
 NOW = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
+
+
+def drop_v3(conn):
+    """예전 버전 DB를 흉내 내려고 버전 3에서 더한 테이블을 지운다."""
+    for table in ("post_metrics", "posts", "account_metrics", "api_syncs"):
+        conn.execute(f"DROP TABLE {table}")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """어떤 테스트도 실제 Graph API에 접속하지 못하게 한다."""
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("테스트에서 네트워크를 쓰려고 했습니다")
+
+    monkeypatch.setattr(graph_api._OPENER, "open", blocked)
+
+
+@pytest.fixture
+def graph(monkeypatch):
+    fake = FakeGraph()
+    monkeypatch.setattr(graph_api, "_send", fake.send)
+    return fake
 
 
 @pytest.fixture

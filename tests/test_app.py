@@ -8,7 +8,10 @@ from streamlit.testing.v1 import AppTest
 
 from instagram_analyzer.relation_view import SINGLE_SNAPSHOT
 from instagram_analyzer.settings import DATA_DIR_ENV
+from instagram_analyzer.token_store import connect_token, load_token, token_path
+from tests.conftest import NOW
 from tests.fixtures.export_zip import FOLLOW, follower, write_zip
+from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME
 from tests.fixtures.two_snapshots import (
     AFTER_DAY,
     AFTER_NAME,
@@ -170,3 +173,82 @@ def test_db_error_is_shown_without_details(app, data_dir):
     assert "DB를 읽거나" in app.error[0].value
     with pytest.raises(sqlite3.Error):
         sqlite3.connect(data_dir / "app.db").execute("SELECT * FROM imports")
+
+
+# ---- 설정 화면과 Graph API ----
+
+
+def open_settings(at):
+    return rerun(at.switch_page("screens/settings.py"))
+
+
+def submit_token(at, token):
+    at.text_input[0].set_value(token)
+    return rerun(at.button(key="save_token").click())
+
+
+def all_text(at):
+    """화면에 그려진 모든 요소. 입력칸에 사용자가 넣은 값은 뺀다."""
+    return texts(at) + " ".join(e.value for e in [*at.caption, *at.text]) + str(
+        [d.value.to_dict() for d in at.dataframe]
+    )
+
+
+def test_settings_save_and_delete(app, graph, data_dir):
+    open_settings(app)
+    assert "저장된 토큰이 없습니다" in texts(app)
+    assert not data_dir.exists()
+    submit_token(app, FAKE_TOKEN)
+    assert "연결을 확인하고 저장했습니다" in app.success[0].value
+    assert app.text_input[0].value == ""  # 저장한 뒤 입력칸을 비운다
+    assert f"@{USERNAME}" in app.text[0].value
+    assert "저장됨" in texts(app)
+    for part in ("FAKE", "TOKEN", "example="):
+        assert part not in all_text(app)
+
+    rerun(app.button(key="delete_token").click())
+    assert "토큰을 삭제했습니다" in app.success[0].value
+    assert not token_path(data_dir).exists()
+    assert "저장된 토큰이 없습니다" in texts(app)
+
+
+def test_settings_failure_is_shown_and_not_saved(app, graph, data_dir):
+    open_settings(app)
+    graph.fail(10)
+    submit_token(app, FAKE_TOKEN)
+    assert app.error[0].value.startswith("저장하지 않았습니다. 권한이 부족합니다")
+    assert FAKE_TOKEN not in all_text(app)
+    assert load_token(data_dir) is None
+
+
+def test_broken_token_file_can_be_deleted(app, data_dir):
+    token_path(data_dir).parent.mkdir(parents=True)
+    token_path(data_dir).write_text(FAKE_TOKEN, encoding="utf-8")
+    open_imports(app)
+    assert "토큰 파일을 읽을 수 없습니다" in app.error[0].value
+    open_settings(app)
+    assert "토큰 파일을 읽을 수 없습니다" in app.error[0].value
+    rerun(app.button(key="delete_token").click())
+    assert not token_path(data_dir).exists()
+
+
+def test_sync_button_needs_token(app):
+    open_imports(app)
+    assert not [b for b in app.button if b.key == "api_sync"]
+    assert "설정 화면에서" in texts(app)
+
+
+def test_sync_shows_result_and_zip_comparison(app, graph, data_dir, load):
+    load(after_files(), day=AFTER_DAY)
+    connect_token(data_dir, FAKE_TOKEN, NOW)
+    open_imports(app)
+    rerun(app.button(key="api_sync").click())
+    assert "받은 게시물: 7개" in texts(app)
+    assert "ZIP 목록 20명 / API 팔로워 21명 → 수집 완료율 95.2%" in texts(app)
+    assert list(app.dataframe[-1].value["결과"]) == ["성공"]
+
+    graph.fail(190)
+    rerun(app.button(key="api_sync").click())
+    assert "토큰이 올바르지 않거나" in app.error[0].value
+    assert list(app.dataframe[-1].value["결과"]) == ["실패", "성공"]
+    assert FAKE_TOKEN not in all_text(app)

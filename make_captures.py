@@ -1,6 +1,8 @@
 """블로그용 화면 캡처를 가짜 데이터로 만든다. 실제 data/는 열지 않는다.
 
-사용법: python make_captures.py [--data-dir <빈 폴더>]
+Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
+
+사용법: python make_captures.py [--step 6|7] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -26,6 +28,7 @@ from instagram_analyzer.db import connect  # noqa: E402
 from instagram_analyzer.import_flow import import_upload  # noqa: E402
 from instagram_analyzer.settings import DATA_DIR_ENV, DEFAULT_DATA_DIR  # noqa: E402
 from tests.fixtures.export_zip import write_zip  # noqa: E402
+from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME  # noqa: E402
 from tests.fixtures.two_snapshots import (  # noqa: E402
     AFTER_NAME,
     BEFORE_NAME,
@@ -60,7 +63,7 @@ def running_app(data_dir: Path):
     port = _free_port()
     process = subprocess.Popen(
         [
-            *(sys.executable, "-m", "streamlit", "run", "app.py"),
+            *(sys.executable, "tests/fixtures/run_fake_app.py"),
             *("--server.port", str(port), "--server.headless", "true"),
         ],
         cwd=ROOT,
@@ -109,51 +112,91 @@ def print_cards(page: Page, title: str) -> None:
         print("  " + " | ".join(button.inner_text().split("\n")))
 
 
-def take(url: str, after_zip: Path) -> None:
+def import_after(page: Page, url: str, after_zip: Path):
+    """두 번째 ZIP을 화면에서 올리고 "관계 화면에서 보기" 버튼을 돌려준다."""
+    page.goto(f"{url}/imports")
+    page.locator("input[type=file]").set_input_files(after_zip)
+    open_button = page.get_by_role("button", name="관계 화면에서 보기")
+    expect(open_button).to_be_visible(timeout=30_000)
+    return open_button
+
+
+def take_step_6(page: Page, url: str, after_zip: Path) -> None:
+    open_button = import_after(page, url, after_zip)
+    print("[가져오기 요약]")
+    print("  " + page.get_by_test_id("stAlert").first.inner_text())
+    for line in page.get_by_test_id("stMain").locator("li").all_inner_texts():
+        print(f"  {line}")
+    capture(page, "06-import.png")
+
+    open_button.click()
+    expect(card(page, "renames")).to_contain_text("후보 2쌍", timeout=20_000)
+    capture(page, "06-relations.png")
+
+    card(page, "new_followers").click()
+    search = page.get_by_label("아이디 검색")
+    search.fill("user2")
+    search.press("Enter")
+    expect(page.get_by_text("4명 표시 / 전체 8명")).to_be_visible()
+    capture(page, "06-list.png")
+
+    card(page, "renames").click()
+    pair = page.locator(".st-key-compared_confirmed_1 button")
+    expect(pair).to_be_enabled()
+    expect(page.get_by_role("link", name=RENAMED_BOTH[0]).first).to_be_visible()
+    print_cards(page, "확정 전")
+    capture(page, "06-renames-before.png")
+
+    pair.click()
+    expect(card(page, "renames")).to_contain_text("확정 1쌍")
+    expect(pair).to_be_disabled()
+    print_cards(page, "확정 후")
+    capture(page, "06-renames-after.png")
+
+
+def take_step_7(page: Page, url: str, after_zip: Path) -> None:
+    import_after(page, url, after_zip)
+
+    page.goto(f"{url}/settings")
+    page.get_by_label("액세스 토큰", exact=True).fill(FAKE_TOKEN)
+    page.get_by_role("button", name="저장하고 연결 확인").click()
+    expect(page.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=20_000)
+    page.reload()  # 저장 직후 알림 없이, 저장된 상태만 보이게 한다
+    expect(page.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=20_000)
+    print("[설정]")
+    print("  " + page.get_by_test_id("stMain").inner_text().replace("\n", "\n  "))
+    capture(page, "07-settings.png")
+
+    page.goto(f"{url}/imports")
+    page.get_by_role("button", name="Graph API 새로 받기").click()
+    expect(page.get_by_text("수집 완료율")).to_be_visible(timeout=20_000)
+    print("[Graph API 새로 받기]")
+    print("  " + page.get_by_test_id("stAlert").last.inner_text())
+    for line in page.get_by_test_id("stMain").locator("li").all_inner_texts():
+        print(f"  {line}")
+    print("  " + page.get_by_text("수집 완료율").inner_text())
+    capture(page, "07-api-sync.png")
+
+
+STEPS = {6: take_step_6, 7: take_step_7}
+
+
+def take(step: int, url: str, after_zip: Path) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(
             viewport={"width": WIDTH, "height": 1000}, locale="ko-KR", color_scheme="light"
         )
-        page.goto(f"{url}/imports")
-        page.locator("input[type=file]").set_input_files(after_zip)
-        open_button = page.get_by_role("button", name="관계 화면에서 보기")
-        expect(open_button).to_be_visible(timeout=30_000)
-        print("[가져오기 요약]")
-        print("  " + page.get_by_test_id("stAlert").first.inner_text())
-        for line in page.get_by_test_id("stMain").locator("li").all_inner_texts():
-            print(f"  {line}")
-        capture(page, "06-import.png")
-
-        open_button.click()
-        expect(card(page, "renames")).to_contain_text("후보 2쌍", timeout=20_000)
-        capture(page, "06-relations.png")
-
-        card(page, "new_followers").click()
-        search = page.get_by_label("아이디 검색")
-        search.fill("user2")
-        search.press("Enter")
-        expect(page.get_by_text("4명 표시 / 전체 8명")).to_be_visible()
-        capture(page, "06-list.png")
-
-        card(page, "renames").click()
-        pair = page.locator(".st-key-compared_confirmed_1 button")
-        expect(pair).to_be_enabled()
-        expect(page.get_by_role("link", name=RENAMED_BOTH[0]).first).to_be_visible()
-        print_cards(page, "확정 전")
-        capture(page, "06-renames-before.png")
-
-        pair.click()
-        expect(card(page, "renames")).to_contain_text("확정 1쌍")
-        expect(pair).to_be_disabled()
-        print_cards(page, "확정 후")
-        capture(page, "06-renames-after.png")
+        STEPS[step](page, url, after_zip)
         browser.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="가짜 데이터로 화면 캡처 만들기")
     parser.add_argument("--data-dir", type=Path, help="가짜 데이터를 만들 빈 폴더")
+    parser.add_argument(
+        "--step", type=int, choices=STEPS, default=max(STEPS), help="캡처할 개발 단계"
+    )
     args = parser.parse_args(argv)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
@@ -166,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
                 conn, data_dir, BEFORE_NAME, before_zip.read_bytes(), datetime.now(UTC)
             )
         with running_app(data_dir) as url:
-            take(url, after_zip)
+            take(args.step, url, after_zip)
     return 0
 
 

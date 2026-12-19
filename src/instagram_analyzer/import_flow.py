@@ -15,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 from instagram_analyzer.compare import Changes, Snapshot, get_changes, list_snapshots
 from instagram_analyzer.db import SchemaVersionError
 from instagram_analyzer.export_reader import SECTION_LABELS, ExportReadError
+from instagram_analyzer.graph_api import GraphApiError
 from instagram_analyzer.importer import (
     ImportResult,
     ZipLocationError,
@@ -26,6 +27,7 @@ from instagram_analyzer.importer import (
 from instagram_analyzer.kst import format_kst
 from instagram_analyzer.relation_view import people, recent_note, rename_counts
 from instagram_analyzer.renames import save_candidates
+from instagram_analyzer.token_store import TokenError
 
 ALREADY_IMPORTED = "이미 가져온 ZIP입니다"
 FIRST_SNAPSHOT = "첫 스냅샷이라 비교할 대상이 없음"
@@ -36,6 +38,8 @@ EXPECTED_ERRORS = (
     ExportReadError,
     ZipLocationError,
     SchemaVersionError,
+    GraphApiError,
+    TokenError,
     sqlite3.Error,
     OSError,
 )
@@ -57,7 +61,10 @@ class ImportReport:
 
 def error_message(error: Exception) -> str:
     """사용자에게 보일 한국어 오류. 원래 메시지에 경로가 있을 수 있으면 쓰지 않는다."""
-    if isinstance(error, (ExportReadError, ZipLocationError, SchemaVersionError)):
+    if isinstance(
+        error,
+        (ExportReadError, ZipLocationError, SchemaVersionError, GraphApiError, TokenError),
+    ):
         return str(error)
     if isinstance(error, sqlite3.Error):
         return "DB를 읽거나 저장하지 못했습니다. 다른 창에서 쓰고 있지 않은지 확인하세요."

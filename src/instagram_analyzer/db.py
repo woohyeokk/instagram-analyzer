@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # 버전 1: 내보내기 ZIP 저장 (3단계)
 _SCHEMA_V1 = (
@@ -92,8 +92,53 @@ _SCHEMA_V2 = (
     """,
 )
 
+# 버전 3: Graph API에서 받은 기록 (7단계, docs/api-design.md)
+_SCHEMA_V3 = (
+    """
+    CREATE TABLE api_syncs (
+        id         INTEGER PRIMARY KEY,
+        fetched_at TEXT NOT NULL,
+        ig_user_id TEXT NOT NULL,
+        ok         INTEGER NOT NULL CHECK (ok IN (0, 1)),
+        post_count INTEGER,
+        raw_path   TEXT,
+        error      TEXT
+    )
+    """,
+    """
+    CREATE TABLE account_metrics (
+        sync_id         INTEGER PRIMARY KEY REFERENCES api_syncs (id),
+        username        TEXT NOT NULL,
+        followers_count INTEGER,
+        follows_count   INTEGER,
+        media_count     INTEGER
+    )
+    """,
+    """
+    CREATE TABLE posts (
+        media_id      TEXT PRIMARY KEY,
+        ig_user_id    TEXT NOT NULL,
+        posted_at     TEXT,
+        permalink     TEXT,
+        media_type    TEXT,
+        caption       TEXT,
+        first_sync_id INTEGER NOT NULL REFERENCES api_syncs (id),
+        last_sync_id  INTEGER NOT NULL REFERENCES api_syncs (id)
+    )
+    """,
+    """
+    CREATE TABLE post_metrics (
+        sync_id        INTEGER NOT NULL REFERENCES api_syncs (id),
+        media_id       TEXT NOT NULL REFERENCES posts (media_id),
+        like_count     INTEGER,
+        comments_count INTEGER,
+        PRIMARY KEY (sync_id, media_id)
+    )
+    """,
+)
+
 # 버전 n으로 올리는 문장들. 새 DB는 1부터 차례로 모두 실행한다.
-_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}
+_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
 
 
 class SchemaVersionError(Exception):

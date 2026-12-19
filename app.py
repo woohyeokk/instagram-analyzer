@@ -14,7 +14,7 @@ if SRC not in sys.path:
 
 st.set_page_config(page_title="인스타그램 팔로우·교류 분석", layout="wide")
 
-# 새 화면(랭킹·지표·설정)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
+# 새 화면(랭킹·지표)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
 PAGES = [
     st.Page(
         "screens/relations.py",
@@ -28,6 +28,12 @@ PAGES = [
         title="가져오기",
         icon=":material/upload_file:",
         url_path="imports",
+    ),
+    st.Page(
+        "screens/settings.py",
+        title="설정",
+        icon=":material/settings:",
+        url_path="settings",
     ),
 ]
 

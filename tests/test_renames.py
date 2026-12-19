@@ -16,7 +16,7 @@ from instagram_analyzer.renames import (
     save_candidates,
     scan,
 )
-from tests.conftest import NOW
+from tests.conftest import NOW, drop_v3
 from tests.fixtures.export_zip import FOLLOW, TIME, follower, following, labeled
 
 A, B, C, D, E = (f"example_user{n:02}" for n in range(1, 6))
@@ -190,6 +190,7 @@ TABLES = ("imports", "sections", "accounts", "relation_items", "my_activity")
 def test_version_1_db_is_upgraded(data_dir, load, conn):
     load(export({A: T1, B: T2}, {B: T2}), day="2026-12-01")
     # 4단계까지의 DB(버전 1)를 흉내 낸다
+    drop_v3(conn)
     conn.execute("DROP TABLE username_link_evidence")
     conn.execute("DROP TABLE username_links")
     conn.execute("PRAGMA user_version = 1")

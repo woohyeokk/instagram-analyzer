@@ -2,6 +2,7 @@
 
 세션 값
   import_outcome  마지막 가져오기 결과(ImportReport) 또는 오류 문장(str)
+  sync_outcome    마지막 Graph API 받기 결과(SyncResult) 또는 오류 문장(str)
   upload_round    올리기 상자를 비우기 위해 바꾸는 번호
   pair            관계 화면에서 열 (이전 id, 이후 id)
 """
@@ -14,6 +15,13 @@ from sqlite3 import Connection
 
 import streamlit as st
 
+from instagram_analyzer.api_sync import (
+    SyncResult,
+    result_lines,
+    sync,
+    sync_table,
+    zip_comparison,
+)
 from instagram_analyzer.db import connect
 from instagram_analyzer.import_flow import (
     ALREADY_IMPORTED,
@@ -29,6 +37,7 @@ from instagram_analyzer.import_flow import (
     section_table,
 )
 from instagram_analyzer.settings import data_dir, db_path
+from instagram_analyzer.token_store import StoredToken, TokenError, load_token
 
 
 def run_import(action: Callable[[Connection], ImportReport]) -> None:
@@ -112,6 +121,48 @@ def show_folder(folder: Path, new_zips: list[Path]) -> None:
             )
 
 
+def run_sync(folder: Path, stored: StoredToken) -> None:
+    """Graph API에서 새로 받고 결과를 세션에 남긴 뒤 화면을 새로 그린다."""
+    try:
+        with (
+            st.spinner("Graph API에서 계정 정보와 게시물을 받는 중..."),
+            closing(connect(db_path())) as conn,
+        ):
+            outcome: SyncResult | str = sync(conn, folder, stored, datetime.now(UTC))
+    except EXPECTED_ERRORS as error:
+        outcome = error_message(error)
+    st.session_state["sync_outcome"] = outcome
+    st.rerun()
+
+
+def show_sync(folder: Path) -> None:
+    st.subheader("Graph API 새로 받기", anchor=False)
+    try:
+        stored = load_token(folder)
+    except TokenError as error:
+        st.error(error_message(error))
+        stored = None
+    if stored is None:
+        st.info("설정 화면에서 Graph API 토큰을 저장하면 여기서 새로 받을 수 있습니다.")
+        st.page_link("screens/settings.py", label="설정 화면 열기", icon=":material/settings:")
+    else:
+        st.caption("내 계정 정보와 게시물 전체(좋아요·댓글 수)를 받습니다.")
+        if st.button("Graph API 새로 받기", key="api_sync", icon=":material/sync:"):
+            run_sync(folder, stored)
+
+    outcome = st.session_state.get("sync_outcome")
+    if isinstance(outcome, str):
+        st.error(outcome)
+    elif outcome and db_path().exists():
+        with closing(connect(db_path())) as conn:
+            comparison = zip_comparison(conn, outcome.followers_count)
+        with st.container(border=True):
+            st.success("Graph API에서 새로 받았습니다")
+            st.markdown("\n".join(f"- {line}" for line in result_lines(outcome)))
+            st.markdown(f"**{comparison}**")
+            st.caption("ZIP과 API는 받은 시점이 다르면 수가 다를 수 있습니다.")
+
+
 def main() -> None:
     st.title("가져오기", anchor=False)
     folder = data_dir()
@@ -119,20 +170,29 @@ def main() -> None:
     if outcome := st.session_state.get("import_outcome"):
         show_outcome(outcome)
 
-    history = None
+    history = syncs = None
     if db_path().exists():  # connect()는 없는 DB를 새로 만들므로 먼저 확인한다
         with closing(connect(db_path())) as conn:
             new_zips = find_new_zips(conn, folder)
             history = history_table(conn)
+            syncs = sync_table(conn)
     else:
         new_zips = find_new_zips(None, folder)
     show_folder(folder, new_zips)
 
-    st.subheader("가져오기 기록", anchor=False)
+    show_sync(folder)
+
+    st.subheader("ZIP 가져오기 기록", anchor=False)
     if history and history["기준일"]:
         st.dataframe(history, hide_index=True)
     else:
         st.write("아직 가져온 ZIP이 없습니다.")
+
+    st.subheader("Graph API 받은 기록", anchor=False)
+    if syncs and syncs["받은 시각"]:
+        st.dataframe(syncs, hide_index=True)
+    else:
+        st.write("아직 Graph API에서 받은 기록이 없습니다.")
 
 
 try:
