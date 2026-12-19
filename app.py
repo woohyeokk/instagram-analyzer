@@ -42,9 +42,17 @@ LIKES = st.Page(
     icon=":material/favorite:",
     url_path="likes",
 )
-# 새 화면(랭킹·지표)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
+RANKING = st.Page(
+    "screens/ranking.py",
+    title="랭킹",
+    icon=":material/leaderboard:",
+    url_path="ranking",
+)
+TOKEN_PAGES = (RANKING, LIKES)  # 토큰이 있는 계정에만 보이는 화면
+# 새 화면(지표)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
 PAGES = [
     RELATIONS,
+    RANKING,
     st.Page(
         "screens/imports.py",
         title="가져오기",
@@ -65,14 +73,14 @@ page = st.navigation(PAGES, position="hidden")
 account = current_account()
 if go_to := st.session_state.pop(GO_TO, None):
     st.switch_page(go_to)
-if page.url_path == LIKES.url_path and not account.has_token:
-    st.switch_page(RELATIONS)  # 좋아요 화면을 보다가 토큰이 없는 계정으로 바꾼 때
+if not account.has_token and page.url_path in [item.url_path for item in TOKEN_PAGES]:
+    st.switch_page(RELATIONS)  # 랭킹이나 좋아요 화면을 보다가 토큰이 없는 계정으로 바꾼 때
 
 with st.sidebar:
     if fixed_data_dir() is None:
         show_account_menu(account)
     for item in PAGES:
-        if item is not LIKES or account.has_token:
+        if account.has_token or item not in TOKEN_PAGES:
             st.page_link(item)
 
 if account.mismatched:

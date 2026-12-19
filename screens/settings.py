@@ -1,10 +1,13 @@
-"""설정 화면. Graph API 토큰을 저장·확인·삭제한다. 토큰 값은 일부도 보여주지 않는다.
+"""설정 화면. Graph API 토큰(값은 일부도 보여주지 않는다)과 랭킹의 가중치·제외 목록.
 
 세션 값
   settings_notice  다음에 그릴 때 한 번 보일 (종류, 문장)
   token_round      저장한 뒤 입력칸을 비우기 위해 바꾸는 번호
+  ranking_notice   랭킹 부분에 한 번 보일 (종류, 문장)
+  ranking_round    저장한 값을 랭킹 입력칸에 다시 채우기 위해 바꾸는 번호
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,6 +17,15 @@ from instagram_analyzer.account_session import data_dir, folder_label
 from instagram_analyzer.graph_api import GraphApiError
 from instagram_analyzer.import_flow import error_message
 from instagram_analyzer.kst import format_kst
+from instagram_analyzer.ranking import DEFAULT_WEIGHTS, ITEMS
+from instagram_analyzer.ranking_settings import (
+    MAX_WEIGHT,
+    RankingSettings,
+    RankingSettingsError,
+    clean_username,
+    load_settings,
+    save_settings,
+)
 from instagram_analyzer.token_store import (
     TokenError,
     connect_token,
@@ -86,9 +98,98 @@ def show_form(folder: Path) -> None:
     st.rerun()
 
 
+# ---- 랭킹 ----
+
+
+def save_ranking(folder: Path, settings: RankingSettings, message: str) -> None:
+    state = st.session_state
+    try:
+        save_settings(folder, settings)
+    except OSError as error:
+        st.error(error_message(error))
+        return
+    state["ranking_notice"] = ("success", message)
+    state["ranking_round"] = state.get("ranking_round", 0) + 1
+    st.rerun()
+
+
+def show_weights(folder: Path, settings: RankingSettings, number: int) -> None:
+    st.markdown("**가중치** · 종합 점수 = 항목별 값 × 가중치의 합")
+    with st.form(f"weights_form_{number}"):
+        weights = {
+            key: column.number_input(
+                label,
+                min_value=0,
+                max_value=MAX_WEIGHT,
+                value=settings.weights[key],
+                key=f"weight_{key}_{number}",
+            )
+            for column, (key, label) in zip(st.columns(len(ITEMS)), ITEMS.items(), strict=True)
+        }
+        left, right, _ = st.columns([1, 1, 3])
+        saved = left.form_submit_button(
+            "가중치 저장", key="save_weights", type="primary", width="stretch"
+        )
+        reset = right.form_submit_button("기본값으로", key="reset_weights", width="stretch")
+    if saved:
+        save_ranking(folder, replace(settings, weights=weights), "가중치를 저장했습니다.")
+    if reset:
+        default = replace(settings, weights=dict(DEFAULT_WEIGHTS))
+        save_ranking(folder, default, "가중치를 기본값으로 되돌렸습니다.")
+
+
+def show_excluded(folder: Path, settings: RankingSettings, number: int) -> None:
+    names = settings.excluded
+    st.markdown(f"**제외 목록** · {len(names):,}개")
+    st.caption(
+        "랭킹에서 뺄 아이디입니다. 지금 보고 있는 내 계정은 넣지 않아도 빠집니다."
+    )
+    with st.form(f"exclude_form_{number}", border=False):
+        left, right = st.columns([3, 1], vertical_alignment="bottom")
+        text = left.text_input("제외할 아이디", key=f"exclude_{number}")
+        added = right.form_submit_button("제외 목록에 넣기", key="add_excluded", width="stretch")
+    if added:
+        try:
+            name = clean_username(text)
+        except RankingSettingsError as error:
+            st.error(str(error))
+        else:
+            if name in names:
+                st.info("이미 제외 목록에 있습니다.")
+            else:
+                added_names = replace(settings, excluded=[*names, name])
+                save_ranking(folder, added_names, "제외 목록에 넣었습니다.")
+    for name in names:
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        left.text(name)
+        if right.button("빼기", key=f"include_{name}", width="stretch"):
+            rest = replace(settings, excluded=[other for other in names if other != name])
+            save_ranking(folder, rest, "제외 목록에서 뺐습니다.")
+
+
+def show_ranking_settings(folder: Path) -> None:
+    st.subheader("랭킹", anchor=False)
+    if notice := st.session_state.pop("ranking_notice", None):
+        getattr(st, notice[0])(notice[1])
+    try:
+        settings = load_settings(folder)
+    except RankingSettingsError as error:
+        st.warning(f"{error} 여기서 저장하면 기본값에서 시작해 새로 만듭니다.")
+        settings = RankingSettings()
+    except OSError as error:
+        st.error(error_message(error))
+        return
+    number = st.session_state.get("ranking_round", 0)
+    show_weights(folder, settings, number)
+    show_excluded(folder, settings, number)
+
+
 st.title("설정", anchor=False)
 st.caption("Instagram Graph API 연결")
 if notice := st.session_state.pop("settings_notice", None):
     getattr(st, notice[0])(notice[1])
 show_status(data_dir())
 show_form(data_dir())
+if token_path(data_dir()).exists():  # 랭킹 화면과 같은 규칙: 토큰이 있는 계정만
+    with st.container(key="ranking_settings"):
+        show_ranking_settings(data_dir())

@@ -29,7 +29,7 @@ ERROR = "account_error"
 SAVE_FAILED = "계정 설정을 저장하지 못했습니다. 디스크 공간과 폴더 권한을 확인하세요."
 # 입력칸 이름에 붙는 번호. 0으로 되돌리면 브라우저에 남은 예전 계정의 입력이 다시 보이므로
 # 계정을 바꿀 때 지우지 않고 하나씩 올린다.
-ROUNDS = ("upload_round", "token_round", "likes_round", "likes_preview")
+ROUNDS = ("upload_round", "token_round", "likes_round", "likes_preview", "ranking_round")
 
 
 def _enter(account_id: str) -> None:

@@ -176,7 +176,7 @@ tagged_media       나를 태그한 게시물 한 개 = 한 행. 값은 마지�
 - 이번 응답에 작성자(`from`, `username`)가 빠졌으면 전에 알던 값을 남긴다.
 - **아이디 변경**: 같은 `from_id`에 아이디가 둘 이상이면 변경이다. IGSID가 같으므로 후보가 아니라 확정으로 본다. `renames.igsid_renames()`가 (IGSID, 이전 아이디, 새 아이디, 새 아이디를 처음 본 받기 시각)을 돌려준다. 팔로우 시각으로 찾은 `username_links`와는 합치지 않는다.
   - 아이디마다 한 행이라 A → B → A처럼 되돌아간 변경은 A → B만 나온다.
-- 내가 단 답글도 그대로 저장한다. 내 것인지는 10단계에서 `account_metrics.username`과 비교해 구분할 예정이다.
+- 내가 단 답글도 그대로 저장한다. 내 것인지는 랭킹을 집계할 때 `account_metrics.username`과 비교해 구분한다(`docs/ranking-design.md`).
 
 ## 화면
 

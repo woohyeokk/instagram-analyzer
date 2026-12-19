@@ -2,7 +2,7 @@
 
 Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
 
-사용법: python make_captures.py [--step 6|7|8|9|extra] [--data-dir <빈 폴더>]
+사용법: python make_captures.py [--step 6|7|8|9|10|extra] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -27,6 +27,15 @@ from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 from instagram_analyzer import graph_api  # noqa: E402
 from instagram_analyzer.db import connect  # noqa: E402
 from instagram_analyzer.import_flow import import_upload  # noqa: E402
+from instagram_analyzer.ranking import (  # noqa: E402
+    MONTHS,
+    change_label,
+    load_ranking,
+    month_periods,
+    ranking_table,
+    scope_lines,
+)
+from instagram_analyzer.ranking_settings import load_settings  # noqa: E402
 from instagram_analyzer.settings import (  # noqa: E402
     DATA_DIR_ENV,
     DATA_ROOT_ENV,
@@ -35,6 +44,7 @@ from instagram_analyzer.settings import (  # noqa: E402
 from tests.fixtures.export_zip import write_zip  # noqa: E402
 from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME, FakeGraph  # noqa: E402
 from tests.fixtures.likes import sample_html  # noqa: E402
+from tests.fixtures.ranking import TODAY, make_ranking_data  # noqa: E402
 from tests.fixtures.two_accounts import (  # noqa: E402
     FIRST,
     SECOND,
@@ -70,7 +80,7 @@ def _free_port() -> int:
 
 
 @contextmanager
-def running_app(data_dir: Path, env_name: str = DATA_DIR_ENV):
+def running_app(data_dir: Path, env_name: str = DATA_DIR_ENV, **extra_env: str):
     """가짜 데이터 폴더로 앱을 띄우고 주소를 돌려준다. 끝나면 띄운 것만 종료한다."""
     port = _free_port()
     env = {k: v for k, v in os.environ.items() if k not in (DATA_DIR_ENV, DATA_ROOT_ENV)}
@@ -80,7 +90,7 @@ def running_app(data_dir: Path, env_name: str = DATA_DIR_ENV):
             *("--server.port", str(port), "--server.headless", "true"),
         ],
         cwd=ROOT,
-        env=env | {env_name: str(data_dir)},
+        env=env | {env_name: str(data_dir)} | extra_env,
         stdout=subprocess.DEVNULL,
     )
     url = f"http://127.0.0.1:{port}"
@@ -103,13 +113,16 @@ def running_app(data_dir: Path, env_name: str = DATA_DIR_ENV):
         process.wait(timeout=15)
 
 
-def capture(page: Page, name: str) -> None:
+def capture(page: Page, name: str, width: int = WIDTH) -> None:
     """화면 전체가 들어오게 창 높이를 맞춰 찍는다."""
     expect(page.get_by_test_id("stStatusWidget")).to_have_count(0, timeout=20_000)
     expect(page.get_by_test_id("stException")).to_have_count(0)
     page.mouse.move(0, 0)
+    if width != WIDTH:
+        page.set_viewport_size({"width": width, "height": 1000})
+        page.wait_for_timeout(500)
     height = page.get_by_test_id("stMainBlockContainer").bounding_box()["height"]
-    page.set_viewport_size({"width": WIDTH, "height": max(700, int(height) + 10)})
+    page.set_viewport_size({"width": width, "height": max(700, int(height) + 10)})
     page.wait_for_timeout(800)  # 창 크기가 바뀐 뒤 표가 다시 그려질 시간
     page.screenshot(path=CAPTURES / name)
     print(f"저장: captures/{name}")
@@ -249,6 +262,56 @@ def take_step_9(page: Page, url: str, after_zip: Path) -> None:
     capture(page, "09-likes-saved.png")
 
 
+def print_rankings(data_dir: Path) -> None:
+    """화면과 같은 함수로 계산한 상위 5명 표와 안내 문장."""
+    settings = load_settings(data_dir)
+    with closing(connect(data_dir / "app.db")) as conn:
+        for label in ("1M", "3M"):
+            periods = month_periods(TODAY, MONTHS[label])
+            ranking = load_ranking(conn, *periods, settings.weights, settings.excluded)
+            table = ranking_table(ranking)
+            table["변화"] = [change_label(change) for change in table["변화"]]
+            table["아이디"] = [url.split("/")[-2] for url in table["아이디"]]
+            print(f"[{label}] {periods[0]} (비교 {periods[1]}) · {len(ranking.rows)}명")
+            print("  " + " | ".join(table))
+            for row in list(zip(*table.values(), strict=True))[:5]:
+                print("  " + " | ".join(map(str, row)))
+    print("[데이터 범위 안내]")
+    for line in scope_lines(ranking.scope):
+        print("  " + line)
+
+
+def take_step_10(page: Page, url: str, data_dir: Path) -> None:
+    page.goto(f"{url}/settings")
+    page.get_by_label("제외할 아이디").fill("example_user08")
+    page.get_by_role("button", name="제외 목록에 넣기").click()
+    expect(page.get_by_role("button", name="빼기", exact=True)).to_be_visible(timeout=20_000)
+    page.reload()  # 저장 직후 알림 없이, 저장된 상태만 보이게 한다
+    section = page.locator(".st-key-ranking_settings")
+    expect(section.get_by_text("example_user08")).to_be_visible(timeout=20_000)
+    page.set_viewport_size({"width": WIDTH, "height": 1600})  # 랭킹 부분이 한 화면에 들어오게
+    page.wait_for_timeout(800)
+    box = section.bounding_box()
+    margin = 12  # 위쪽 칸의 테두리가 들어오지 않을 만큼
+    page.screenshot(
+        path=CAPTURES / "10-ranking-settings.png",
+        clip={
+            "x": box["x"] - margin,
+            "y": box["y"] - margin,
+            "width": box["width"] + margin * 2,
+            "height": box["height"] + margin * 2,
+        },
+    )
+    print("저장: captures/10-ranking-settings.png")
+
+    page.goto(f"{url}/ranking")
+    expect(page.get_by_text("명 표시 / 전체")).to_be_visible(timeout=20_000)
+    print("[랭킹 화면] " + page.get_by_text("명 표시 / 전체").inner_text())
+    expect(page.get_by_text("2026-11-20 ~ 2026-12-19")).to_be_visible()
+    capture(page, "10-ranking.png", width=1500)  # 마지막 열(이전 아이디)까지 보이게
+    print_rankings(data_dir)
+
+
 def sidebar_text(page: Page) -> str:
     return page.get_by_test_id("stSidebarUserContent").inner_text().replace("\n", " | ")
 
@@ -287,17 +350,18 @@ STEPS = {
     "7": take_step_7,
     "8": take_step_8,
     "9": take_step_9,
+    "10": take_step_10,
     "extra": take_extra,
 }
 
 
-def take(step: str, url: str, after_zip: Path) -> None:
+def take(step: str, url: str, source: Path) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(
             viewport={"width": WIDTH, "height": 1000}, locale="ko-KR", color_scheme="light"
         )
-        STEPS[step](page, url, after_zip)
+        STEPS[step](page, url, source)
         browser.close()
 
 
@@ -305,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="가짜 데이터로 화면 캡처 만들기")
     parser.add_argument("--data-dir", type=Path, help="가짜 데이터를 만들 빈 폴더")
     parser.add_argument(
-        "--step", choices=STEPS, default="9", help="캡처할 개발 단계"
+        "--step", choices=STEPS, default="10", help="캡처할 개발 단계"
     )
     args = parser.parse_args(argv)
     # 출력 인코딩(cp949 등)에 없는 글자 때문에 캡처가 멈추지 않게 한다.
@@ -321,6 +385,14 @@ def main(argv: list[str] | None = None) -> int:
             make_accounts(data_dir, Path(temp))
             with running_app(data_dir, DATA_ROOT_ENV) as url:
                 take(args.step, url, Path(temp))
+            return 0
+        if args.step == "10":
+            graph = FakeGraph()
+            graph_api._send = graph.send
+            make_ranking_data(data_dir, Path(temp), graph)
+            # 블로그 글 날짜와 맞게 기준일을 고정한다. 가짜 데이터의 날짜도 여기에 맞췄다.
+            with running_app(data_dir, FAKE_TODAY=TODAY.isoformat()) as url:
+                take(args.step, url, data_dir)
             return 0
         before_zip = write_zip(Path(temp) / BEFORE_NAME, before_files())
         after_zip = write_zip(Path(temp) / AFTER_NAME, after_files())

@@ -7,6 +7,7 @@
 ```text
 app.py                  진입점. 페이지 목록(st.navigation)과 사이드바
 screens/relations.py    관계 화면 (표시 코드)
+screens/ranking.py      랭킹 화면 (10단계, docs/ranking-design.md)
 screens/imports.py      가져오기 화면 (표시 코드)
 screens/likes.py        좋아요 붙여넣기 화면 (9단계, docs/likes-design.md)
 src/instagram_analyzer/
@@ -19,7 +20,7 @@ src/instagram_analyzer/
   import_flow.py        가져오기 흐름: ZIP 저장 위치, 가져오기, 비교, 새 ZIP 찾기, 표
 ```
 
-- 새 화면(랭킹·지표)은 `screens/`에 파일을 만들고 `app.py`의 `PAGES`에 한 줄을 더한다.
+- 새 화면(지표)은 `screens/`에 파일을 만들고 `app.py`의 `PAGES`에 한 줄을 더한다.
 - 계산은 `compare`·`renames`·`importer`의 함수를 그대로 쓴다. 화면 파일에는 계산을 두지 않는다.
 - 데이터 폴더는 기본이 저장소의 `data/`이고, 환경 변수 `INSTAGRAM_ANALYZER_DATA_DIR`로 바꿀 수 있다(테스트·캡처용). 기존 명령(`import_export.py` 등)은 이 변수를 쓰지 않는다.
 - DB 연결은 화면을 그릴 때마다 열고 닫는다. DB에 쓰는 때는 ZIP 가져오기, 후보 저장, 확정·거절뿐이다. DB 파일이 없으면 화면을 여는 것만으로 만들지 않는다.
@@ -88,11 +89,11 @@ data/accounts.json           {"accounts": ["account-2"], "last": "main"} — 아
 
 - **보고 있는 계정**은 `st.session_state`에만 둔다. 모듈 전역 변수에 두면 탭끼리 섞인다. 새 세션은 `last`로 시작하므로 새로고침(F5)해도 마지막으로 고른 계정이 열린다.
 - **계정을 바꾸면** 세션 값을 모두 지운다. 입력칸 이름에 붙는 번호(`ROUNDS`)만 지우지 않고 올린다. 번호를 0으로 되돌리면 같은 이름의 입력칸이 되어 브라우저에 남은 예전 글자가 되살아난다. 새 화면에 이런 번호를 쓰면 `ROUNDS`에도 더한다.
-- 보던 화면은 그대로 두되, 좋아요 화면에서 토큰이 없는 계정으로 바꾸면 관계 화면으로 간다.
+- 보던 화면은 그대로 두되, 랭킹이나 좋아요 화면에서 토큰이 없는 계정으로 바꾸면 관계 화면으로 간다.
 - **계정 이름**은 DB의 `folder_account`(`docs/db-design.md` 버전 6), 없으면 토큰의 아이디, 둘 다 없으면 "새 계정"이다. 둘이 다르면 모든 화면 위에 경고를 보여준다.
 - 동그라미는 아이디 첫 글자와 계정 번호로 정한 색을 CSS로 그린다. 인스타그램에서 사진을 불러오지 않는다.
 - `st.navigation`의 기본 메뉴는 항상 사이드바 맨 위에 그려져 계정 메뉴를 그 위에 둘 수 없다. 그래서 기본 메뉴를 숨기고(`position="hidden"`) `st.page_link`로 직접 그린다.
-- 토큰 파일이 없는 계정에서는 좋아요 붙여넣기 메뉴와 가져오기 화면의 Graph API 부분을 숨긴다. 전에 받은 기록이 있으면 기록 표는 보여준다.
+- 토큰 파일이 없는 계정에서는 랭킹·좋아요 붙여넣기 메뉴, 설정 화면의 랭킹 부분, 가져오기 화면의 Graph API 부분을 숨긴다. 전에 받은 기록이 있으면 기록 표는 보여준다.
 - `accounts.json`이 깨지면 `data/accounts/`에 있는 폴더로 목록을 다시 만든다.
 - 계정 삭제는 만들지 않았다.
 
@@ -123,8 +124,8 @@ data/accounts.json           {"accounts": ["account-2"], "last": "main"} — 아
 ## 이번에 넣지 않은 것
 
 - **Graph API로 새로 받기, 설정 화면**: 7단계에서 추가했다(`docs/api-design.md`).
-- **랭킹·지표 화면**: 계산할 데이터가 아직 없다. 8~11단계에서 추가한다.
-- **내 활동(`my_activity`)의 아이디 변경 중복 처리**: 랭킹 단계(10단계)에서 확정 쌍으로 합친다.
+- **랭킹 화면**: 10단계에서 추가했다(`docs/ranking-design.md`). **지표 화면**은 11단계에서 추가한다.
+- **내 활동(`my_activity`)의 아이디 변경 중복 처리**: 10단계에서 집계할 때 합친다(`docs/ranking-design.md`).
 - **자동 백업**: 11단계.
 
 ## 캡처
