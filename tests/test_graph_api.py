@@ -198,18 +198,35 @@ def test_same_cursor_again_is_an_error(graph, conn, data_dir, stored, monkeypatc
 
 def test_sync_saves_all_pages(graph, conn, data_dir, stored):
     result = sync(conn, data_dir, stored, NOW)
-    assert result_lines(result) == ["받은 게시물: 7개", "팔로워(API): 21명", "팔로잉(API): 14명"]
+    assert result_lines(result) == [
+        "받은 게시물: 7개",
+        "받은 댓글: 62개 (답글 5개 포함), 댓글 단 사람 13명 (게시물 정보의 댓글 수 합계 63개 — "
+        "제한한 사용자 댓글 등은 받을 수 없음)",
+        "나를 태그한 게시물: 3개",
+        "팔로워(API): 21명",
+        "팔로잉(API): 14명",
+    ]
     assert raw_files(data_dir) == [
         f"api/2026-12-20/120000/{name}.json"
-        for name in ("account", "media-001", "media-002", "media-003")
+        for name in (
+            "account",
+            "comments/18000000000000005-001",
+            "comments/18000000000000006-001",
+            "comments/18000000000000007-001",
+            "comments/18000000000000007-002",
+            *("media-001", "media-002", "media-003"),
+            "replies/17900000000000102-001",
+            "replies/17900000000000102-002",
+            *("tags-001", "tags-002", "tags-003"),
+        )
     ]
     posts = conn.execute(
         "SELECT posted_at, caption, like_count, comments_count"
         " FROM posts JOIN post_metrics USING (media_id) ORDER BY posted_at DESC"
     ).fetchall()
     assert len(posts) == 7
-    assert posts[0] == ("2026-01-07T03:00:00+00:00", "가짜 게시물 7 🙂", None, 7)
-    assert posts[1][1:] == (None, 60, 6)
+    assert posts[0] == ("2026-01-07T03:00:00+00:00", "가짜 게시물 7 🙂", None, 53)
+    assert posts[1][1:] == (None, 60, 8)
     assert conn.execute("SELECT * FROM account_metrics").fetchall() == [
         (1, USERNAME, 21, 14, 7)
     ]
@@ -217,6 +234,7 @@ def test_sync_saves_all_pages(graph, conn, data_dir, stored):
 
 def test_token_is_nowhere_but_the_token_file(graph, conn, data_dir, stored):
     graph.posts[2]["caption"] = f"실수로 붙여넣은 {FAKE_TOKEN}"
+    graph.comments[graph.posts[0]["id"]][0]["text"] = f"댓글 {FAKE_TOKEN}"
     sync(conn, data_dir, stored, NOW)
     graph.fail(190)
     with pytest.raises(GraphApiError):
@@ -262,7 +280,7 @@ def test_failed_sync_leaves_only_a_record(graph, conn, data_dir, stored):
     with pytest.raises(GraphApiError):
         sync(conn, data_dir, stored, NOW + timedelta(minutes=1))
     assert count(conn, "account_metrics") == 1
-    assert len(raw_files(data_dir)) == 4
+    assert len({name.split("/")[2] for name in raw_files(data_dir)}) == 1
     table = sync_table(conn)
     assert table["받은 시각"] == ["2026-12-20 12:01:00", "2026-12-20 12:00:00"]
     assert table["결과"] == ["실패", "성공"]
@@ -293,10 +311,9 @@ def test_missing_counts_are_not_zero(graph, conn, data_dir, stored):
     del graph.profile["followers_count"]
     graph.profile["media_count"] = 9
     result = sync(conn, data_dir, stored, NOW)
-    assert result_lines(result)[:2] == [
-        "받은 게시물: 7개 (계정 정보의 게시물 수는 9개)",
-        "팔로워(API): 알 수 없음",
-    ]
+    lines = result_lines(result)
+    assert lines[0] == "받은 게시물: 7개 (계정 정보의 게시물 수는 9개)"
+    assert lines[3] == "팔로워(API): 알 수 없음"
     assert sync_table(conn)["팔로워"] == ["알 수 없음"]
 
 
@@ -321,6 +338,6 @@ def test_version_2_db_is_upgraded(conn, data_dir, load):
     before = list(conn.iterdump())
     conn.close()
     with closing(connect(data_dir / "app.db")) as upgraded:
-        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
         assert set(before) <= set(upgraded.iterdump())
         assert sync_table(upgraded)["결과"] == []

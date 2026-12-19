@@ -15,8 +15,9 @@ NOW = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
 
 
 def drop_v3(conn):
-    """예전 버전 DB를 흉내 내려고 버전 3에서 더한 테이블을 지운다."""
-    for table in ("post_metrics", "posts", "account_metrics", "api_syncs"):
+    """예전 버전 DB를 흉내 내려고 버전 3부터 더한 테이블을 지운다."""
+    newer = ("tagged_media", "commenter_usernames", "comments")
+    for table in (*newer, "post_metrics", "posts", "account_metrics", "api_syncs"):
         conn.execute(f"DROP TABLE {table}")
 
 

@@ -125,7 +125,7 @@ def run_sync(folder: Path, stored: StoredToken) -> None:
     """Graph API에서 새로 받고 결과를 세션에 남긴 뒤 화면을 새로 그린다."""
     try:
         with (
-            st.spinner("Graph API에서 계정 정보와 게시물을 받는 중..."),
+            st.spinner("Graph API에서 계정 정보, 게시물, 댓글, 태그를 받는 중..."),
             closing(connect(db_path())) as conn,
         ):
             outcome: SyncResult | str = sync(conn, folder, stored, datetime.now(UTC))
@@ -146,7 +146,7 @@ def show_sync(folder: Path) -> None:
         st.info("설정 화면에서 Graph API 토큰을 저장하면 여기서 새로 받을 수 있습니다.")
         st.page_link("screens/settings.py", label="설정 화면 열기", icon=":material/settings:")
     else:
-        st.caption("내 계정 정보와 게시물 전체(좋아요·댓글 수)를 받습니다.")
+        st.caption("내 계정 정보와 게시물 전체, 게시물의 댓글·답글, 나를 태그한 게시물을 받습니다.")
         if st.button("Graph API 새로 받기", key="api_sync", icon=":material/sync:"):
             run_sync(folder, stored)
 

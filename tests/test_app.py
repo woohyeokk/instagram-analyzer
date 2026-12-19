@@ -245,10 +245,19 @@ def test_sync_shows_result_and_zip_comparison(app, graph, data_dir, load):
     rerun(app.button(key="api_sync").click())
     assert "받은 게시물: 7개" in texts(app)
     assert "ZIP 목록 20명 / API 팔로워 21명 → 수집 완료율 95.2%" in texts(app)
-    assert list(app.dataframe[-1].value["결과"]) == ["성공"]
+    assert "받은 댓글: 62개 (답글 5개 포함), 댓글 단 사람 13명 (게시물 정보의" in texts(app)
+    assert "나를 태그한 게시물: 3개" in texts(app)
+    table = app.dataframe[-1].value
+    assert [list(table[name]) for name in ("결과", "댓글", "태그")] == [["성공"], ["62"], ["3"]]
+
+    graph.fail(10, path="/tags")
+    rerun(app.button(key="api_sync").click())
+    assert "태그: 받지 못함 — 권한이 부족합니다" in texts(app)
+    assert "instagram_manage_comments" in texts(app) and "(오류 코드 10)" in texts(app)
+    assert list(app.dataframe[-1].value["태그"]) == ["받지 못함", "3"]
 
     graph.fail(190)
     rerun(app.button(key="api_sync").click())
     assert "토큰이 올바르지 않거나" in app.error[0].value
-    assert list(app.dataframe[-1].value["결과"]) == ["실패", "성공"]
+    assert list(app.dataframe[-1].value["결과"]) == ["실패", "성공", "성공"]
     assert FAKE_TOKEN not in all_text(app)

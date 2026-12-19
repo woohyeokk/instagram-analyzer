@@ -2,7 +2,7 @@
 
 Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
 
-사용법: python make_captures.py [--step 6|7] [--data-dir <빈 폴더>]
+사용법: python make_captures.py [--step 6|7|8] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -154,19 +154,14 @@ def take_step_6(page: Page, url: str, after_zip: Path) -> None:
     capture(page, "06-renames-after.png")
 
 
-def take_step_7(page: Page, url: str, after_zip: Path) -> None:
-    import_after(page, url, after_zip)
-
+def save_token(page: Page, url: str) -> None:
     page.goto(f"{url}/settings")
     page.get_by_label("액세스 토큰", exact=True).fill(FAKE_TOKEN)
     page.get_by_role("button", name="저장하고 연결 확인").click()
     expect(page.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=20_000)
-    page.reload()  # 저장 직후 알림 없이, 저장된 상태만 보이게 한다
-    expect(page.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=20_000)
-    print("[설정]")
-    print("  " + page.get_by_test_id("stMain").inner_text().replace("\n", "\n  "))
-    capture(page, "07-settings.png")
 
+
+def sync_and_print(page: Page, url: str) -> None:
     page.goto(f"{url}/imports")
     page.get_by_role("button", name="Graph API 새로 받기").click()
     expect(page.get_by_text("수집 완료율")).to_be_visible(timeout=20_000)
@@ -175,10 +170,29 @@ def take_step_7(page: Page, url: str, after_zip: Path) -> None:
     for line in page.get_by_test_id("stMain").locator("li").all_inner_texts():
         print(f"  {line}")
     print("  " + page.get_by_text("수집 완료율").inner_text())
+
+
+def take_step_7(page: Page, url: str, after_zip: Path) -> None:
+    import_after(page, url, after_zip)
+    save_token(page, url)
+    page.reload()  # 저장 직후 알림 없이, 저장된 상태만 보이게 한다
+    expect(page.get_by_text(f"@{USERNAME}")).to_be_visible(timeout=20_000)
+    print("[설정]")
+    print("  " + page.get_by_test_id("stMain").inner_text().replace("\n", "\n  "))
+    capture(page, "07-settings.png")
+
+    sync_and_print(page, url)
     capture(page, "07-api-sync.png")
 
 
-STEPS = {6: take_step_6, 7: take_step_7}
+def take_step_8(page: Page, url: str, after_zip: Path) -> None:
+    import_after(page, url, after_zip)
+    save_token(page, url)
+    sync_and_print(page, url)
+    capture(page, "08-api-sync.png")
+
+
+STEPS = {6: take_step_6, 7: take_step_7, 8: take_step_8}
 
 
 def take(step: int, url: str, after_zip: Path) -> None:
@@ -198,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
         "--step", type=int, choices=STEPS, default=max(STEPS), help="캡처할 개발 단계"
     )
     args = parser.parse_args(argv)
+    # 출력 인코딩(cp949 등)에 없는 글자 때문에 캡처가 멈추지 않게 한다.
+    sys.stdout.reconfigure(errors="replace")
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         data_dir = check_data_dir(args.data_dir or Path(temp) / "data")

@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # 버전 1: 내보내기 ZIP 저장 (3단계)
 _SCHEMA_V1 = (
@@ -137,8 +137,53 @@ _SCHEMA_V3 = (
     """,
 )
 
+# 버전 4: 댓글, 댓글 작성자 아이디, 태그된 게시물 (8단계, docs/api-design.md)
+_SCHEMA_V4 = (
+    """
+    CREATE TABLE comments (
+        comment_id    TEXT PRIMARY KEY,
+        media_id      TEXT NOT NULL REFERENCES posts (media_id),
+        parent_id     TEXT,
+        from_id       TEXT,
+        username      TEXT,
+        text          TEXT,
+        commented_at  TEXT,
+        like_count    INTEGER,
+        hidden        INTEGER,
+        first_sync_id INTEGER NOT NULL REFERENCES api_syncs (id),
+        last_sync_id  INTEGER NOT NULL REFERENCES api_syncs (id)
+    )
+    """,
+    """
+    CREATE TABLE commenter_usernames (
+        from_id       TEXT NOT NULL,
+        username      TEXT NOT NULL,
+        first_sync_id INTEGER NOT NULL REFERENCES api_syncs (id),
+        last_sync_id  INTEGER NOT NULL REFERENCES api_syncs (id),
+        PRIMARY KEY (from_id, username)
+    )
+    """,
+    """
+    CREATE TABLE tagged_media (
+        media_id       TEXT PRIMARY KEY,
+        owner_username TEXT,
+        posted_at      TEXT,
+        permalink      TEXT,
+        media_type     TEXT,
+        caption        TEXT,
+        like_count     INTEGER,
+        comments_count INTEGER,
+        first_sync_id  INTEGER NOT NULL REFERENCES api_syncs (id),
+        last_sync_id   INTEGER NOT NULL REFERENCES api_syncs (id)
+    )
+    """,
+    "ALTER TABLE api_syncs ADD COLUMN comment_count INTEGER",
+    "ALTER TABLE api_syncs ADD COLUMN tag_count INTEGER",
+    "ALTER TABLE api_syncs ADD COLUMN tags_error TEXT",
+)
+
 # 버전 n으로 올리는 문장들. 새 DB는 1부터 차례로 모두 실행한다.
-_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
+_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4}
 
 
 class SchemaVersionError(Exception):
@@ -161,7 +206,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[None]:
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """DB를 열고, 새 파일이면 스키마를 만들고, 예전 버전이면 최신 버전으로 올린다.
 
-    버전 올리기는 테이블 추가만 하므로 기존 데이터는 그대로다. 쓰기는 transaction()으로 묶는다.
+    버전 올리기는 테이블과 열 추가만 하므로 기존 데이터는 그대로다. 쓰기는 transaction()으로 묶는다.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)

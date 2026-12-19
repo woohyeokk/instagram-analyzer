@@ -17,18 +17,27 @@ API_VERSION = "v27.0"
 API_URL = f"https://graph.facebook.com/{API_VERSION}"
 TIMEOUT_SECONDS = 30
 PAGE_SIZE = 100
+COMMENT_PAGE_SIZE = 50  # 댓글은 한 번에 최대 50개
 
 ACCOUNT_FIELDS = "id,username,followers_count,follows_count,media_count"
 MEDIA_FIELDS = "id,timestamp,permalink,media_type,caption,like_count,comments_count"
+REPLY_FIELDS = "id,text,timestamp,username,from,like_count,hidden,parent_id"
+COMMENT_FIELDS = f"{REPLY_FIELDS},replies{{{REPLY_FIELDS}}}"
+TAG_FIELDS = "id,username,timestamp,permalink,media_type,caption,like_count,comments_count"
 
 REMOVED = "REMOVED"
 _TOKEN_PARAM = re.compile(r"(access_token=)[^&\s\"'<>]+")
+_ID = re.compile(r"[A-Za-z0-9_-]+")  # 주소와 원본 파일 이름에 그대로 써도 되는 글자
 
 BAD_RESPONSE = "Graph API 응답을 이해할 수 없습니다. 잠시 뒤 다시 시도하세요."
 
 
 class GraphApiError(Exception):
     """Graph API 요청 실패. 메시지는 화면에 그대로 보일 수 있는 한국어다."""
+
+
+class GraphPermissionError(GraphApiError):
+    """권한이 부족해 거절된 요청(오류 코드 10, 200~299)."""
 
 
 @dataclass(frozen=True)
@@ -91,9 +100,9 @@ def _api_error(status: int, error: Any) -> GraphApiError:
     if code in (102, 190):
         reason = "토큰이 올바르지 않거나 취소·만료됐습니다. 토큰을 다시 확인하세요."
     elif code == 10 or 200 <= code <= 299:
-        reason = (
-            "권한이 부족합니다. 토큰에 instagram_basic 권한이 있고 "
-            "인스타그램 계정이 할당됐는지 확인하세요."
+        return GraphPermissionError(
+            "권한이 부족합니다. 토큰에 instagram_basic, instagram_manage_comments 권한이 있고 "
+            f"인스타그램 계정이 할당됐는지 확인하세요. (오류 코드 {code})"
         )
     elif code in (4, 17, 32, 341, 613):
         reason = "요청 한도를 넘었습니다. 시간을 두고 다시 시도하세요."
@@ -121,10 +130,13 @@ def _get(token: str, path: str, **params: str | int) -> dict[str, Any]:
 
 
 def _items(page: dict[str, Any]) -> list[dict[str, Any]]:
-    """응답의 data 목록. 항목마다 문자열 id가 있어야 한다."""
+    """응답의 data 목록. 항목마다 올바른 id가 있어야 한다."""
     items = page.get("data")
     if not isinstance(items, list) or not all(
-        isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
+        isinstance(item, dict)
+        and isinstance(item.get("id"), str)
+        and _ID.fullmatch(item["id"])
+        for item in items
     ):
         raise GraphApiError(BAD_RESPONSE)
     return items
@@ -155,25 +167,67 @@ def get_account(token: str, account_id: str) -> dict[str, Any]:
     return account
 
 
-def get_media_pages(token: str, account_id: str) -> list[dict[str, Any]]:
-    """내 게시물 응답을 마지막 페이지까지 받는다.
+def _get_pages(
+    token: str, path: str, params: dict[str, str | int], *, cursor_only: bool = False
+) -> list[dict[str, Any]]:
+    """목록 응답을 마지막 페이지까지 받는다. params에 after가 있으면 그 다음부터 받는다.
 
     next 주소를 그대로 열지 않고 커서만 꺼내 쓴다. 토큰을 응답이 준 주소로 보내지 않기
     위해서다. next가 없으면 마지막 페이지다.
+    cursor_only: next 없이 커서만 주는 목록. next가 없어도 after로 이어서 받고,
+    data가 비었거나 after가 없거나 이미 쓴 커서면 끝낸다.
     """
-    path = f"{quote(account_id, safe='')}/media"
-    params: dict[str, str | int] = {"fields": MEDIA_FIELDS, "limit": PAGE_SIZE}
+    params = dict(params)
     pages: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    seen = {params["after"]} if "after" in params else set()
     while True:
         page = _get(token, path, **params)
-        _items(page)
+        items = _items(page)
         pages.append(page)
         paging = page.get("paging") or {}
-        if not paging.get("next"):
-            return pages
         after = (paging.get("cursors") or {}).get("after")
-        if not isinstance(after, str) or after in seen:  # 같은 곳을 맴돌지 않게 한다
+        is_new = isinstance(after, str) and after != "" and after not in seen
+        if not paging.get("next") and not (cursor_only and items and is_new):
+            return pages
+        if not is_new:  # 같은 곳을 맴돌지 않게 한다
             raise GraphApiError(BAD_RESPONSE)
         seen.add(after)
         params["after"] = after
+
+
+def get_media_pages(token: str, account_id: str) -> list[dict[str, Any]]:
+    """내 게시물 응답 전체."""
+    path = f"{quote(account_id, safe='')}/media"
+    return _get_pages(token, path, {"fields": MEDIA_FIELDS, "limit": PAGE_SIZE})
+
+
+def get_comment_pages(token: str, media_id: str) -> list[dict[str, Any]]:
+    """게시물 하나의 최상위 댓글 응답 전체. 답글은 댓글마다 replies에 들어 있다."""
+    path = f"{quote(media_id, safe='')}/comments"
+    return _get_pages(token, path, {"fields": COMMENT_FIELDS, "limit": COMMENT_PAGE_SIZE})
+
+
+def get_more_reply_pages(token: str, comment: dict[str, Any]) -> list[dict[str, Any]]:
+    """댓글 응답의 replies에 다 들어오지 못한 나머지 답글 응답. 더 없으면 빈 목록."""
+    replies = comment.get("replies")
+    if replies is None:
+        return []
+    if not isinstance(replies, dict):
+        raise GraphApiError(BAD_RESPONSE)
+    _items(replies)
+    paging = replies.get("paging") or {}
+    if not paging.get("next"):
+        return []
+    after = (paging.get("cursors") or {}).get("after")
+    if not isinstance(after, str) or not after:
+        raise GraphApiError(BAD_RESPONSE)
+    path = f"{quote(comment['id'], safe='')}/replies"
+    return _get_pages(
+        token, path, {"fields": REPLY_FIELDS, "limit": COMMENT_PAGE_SIZE, "after": after}
+    )
+
+
+def get_tag_pages(token: str, account_id: str) -> list[dict[str, Any]]:
+    """나를 태그한 게시물 응답 전체. 문서에 따르면 next 없이 커서만 온다."""
+    path = f"{quote(account_id, safe='')}/tags"
+    return _get_pages(token, path, {"fields": TAG_FIELDS}, cursor_only=True)

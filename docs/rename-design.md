@@ -38,6 +38,7 @@ username_link_evidence   후보가 된 근거 (여러 개일 수 있음)
 
 - 스키마 버전 1인 DB는 열 때 자동으로 버전 2로 올린다(새 테이블 생성만, 기존 데이터는 그대로).
 - 후보 찾기를 여러 번 실행해도 같은 쌍은 한 번만 저장한다. 이미 `confirmed`/`rejected`인 쌍은 상태를 바꾸지 않는다.
+- 댓글 작성자의 아이디 변경은 여기에 넣지 않는다. IGSID로 확정되므로 `commenter_usernames`에서 `renames.igsid_renames()`로 따로 구한다(`docs/api-design.md`).
 - `accounts` 행은 합치지 않는다. 같은 사람 여부는 `username_links`의 `confirmed`로만 판단한다. 나중에 Graph API의 고유 ID(IGSID)로 확정할 수 있게 하기 위해서다.
 
 ## 비교 결과에 반영

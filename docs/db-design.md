@@ -69,7 +69,7 @@ my_activity        내가 한 교류 (누적 기록)
 
 ## 스키마 관리
 
-- `PRAGMA user_version`으로 스키마 버전을 관리한다(현재 버전 3). 버전 1은 이 문서, 버전 2(아이디 변경 후보 테이블)는 `docs/rename-design.md`, 버전 3(Graph API 테이블)은 `docs/api-design.md` 참고. 예전 버전 DB는 열 때 자동으로 올린다.
+- `PRAGMA user_version`으로 스키마 버전을 관리한다(현재 버전 4). 버전 1은 이 문서, 버전 2(아이디 변경 후보 테이블)는 `docs/rename-design.md`, 버전 3(Graph API 계정·게시물 테이블)과 버전 4(댓글·댓글 작성자 아이디·태그된 게시물 테이블, `api_syncs` 열 추가)는 `docs/api-design.md` 참고. 예전 버전 DB는 열 때 자동으로 올린다.
 - `PRAGMA foreign_keys = ON`.
 - 시각은 모두 UTC ISO 8601 문자열로 저장하고, 화면에 보일 때만 한국 시간으로 바꾼다.
 

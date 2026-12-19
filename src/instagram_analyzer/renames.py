@@ -214,3 +214,25 @@ def decide(conn: sqlite3.Connection, link_id: int, status: str, now: datetime) -
 def statuses(conn: sqlite3.Connection) -> dict[Pair, str]:
     """저장된 모든 쌍의 상태."""
     return {(link.old, link.new): link.status for link in list_links(conn)}
+
+
+def igsid_renames(conn: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
+    """댓글 작성자의 아이디 변경: (IGSID, 이전 아이디, 새 아이디, 새 아이디를 처음 본 시각).
+
+    IGSID가 같으면 같은 사람이므로 후보가 아니라 확정이다. 팔로우 시각으로 찾은
+    후보(username_links)와는 합치지 않는다.
+    """
+    return conn.execute(
+        """
+        SELECT from_id, old_username, username, fetched_at
+        FROM (
+            SELECT from_id, username, first_sync_id,
+                   lag(username) OVER (
+                       PARTITION BY from_id ORDER BY first_sync_id, rowid
+                   ) AS old_username
+            FROM commenter_usernames
+        ) JOIN api_syncs ON api_syncs.id = first_sync_id
+        WHERE old_username IS NOT NULL
+        ORDER BY first_sync_id, from_id
+        """
+    ).fetchall()

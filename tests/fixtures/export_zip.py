@@ -115,5 +115,6 @@ def sample_files() -> dict[str, Any]:
 def write_zip(path: Path, files: dict[str, Any]) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in files.items():
-            archive.writestr(name, json.dumps(garble(content)))
+            # 시각을 고정한다: 내용이 같으면 언제 만들어도 같은 ZIP(같은 해시)이 되게
+            archive.writestr(zipfile.ZipInfo(name), json.dumps(garble(content)))
     return path
