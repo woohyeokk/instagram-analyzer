@@ -232,10 +232,10 @@ def test_broken_token_file_can_be_deleted(app, data_dir):
     assert not token_path(data_dir).exists()
 
 
-def test_sync_button_needs_token(app):
+def test_sync_needs_token(app):
     open_imports(app)
     assert not [b for b in app.button if b.key == "api_sync"]
-    assert "설정 화면에서" in texts(app)
+    assert not [s for s in app.subheader if "Graph API" in s.value]
 
 
 def test_sync_shows_result_and_zip_comparison(app, graph, data_dir, load):

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import streamlit as st
 
+from instagram_analyzer.account_session import data_dir, folder_label
 from instagram_analyzer.graph_api import GraphApiError
 from instagram_analyzer.import_flow import error_message
 from instagram_analyzer.kst import format_kst
-from instagram_analyzer.settings import data_dir
 from instagram_analyzer.token_store import (
     TokenError,
     connect_token,
@@ -62,7 +62,7 @@ def show_form(folder: Path) -> None:
     st.subheader("토큰 저장", anchor=False)
     st.caption(
         "Meta 대시보드에서 만든 시스템 사용자 액세스 토큰을 붙여넣으세요. "
-        "연결이 확인된 때만 이 PC의 data/secrets 폴더에 저장합니다."
+        f"연결이 확인된 때만 이 PC의 {folder_label()}/secrets 폴더에 저장합니다."
     )
     with st.form("token_form"):
         token = st.text_input(

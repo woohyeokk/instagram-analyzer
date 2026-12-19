@@ -8,6 +8,7 @@ import pytest
 from instagram_analyzer import graph_api
 from instagram_analyzer.db import connect
 from instagram_analyzer.importer import import_zip
+from instagram_analyzer.settings import DATA_ROOT_ENV
 from tests.fixtures.export_zip import write_zip
 from tests.fixtures.graph_api import FakeGraph
 
@@ -16,7 +17,7 @@ NOW = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
 
 def drop_v3(conn):
     """예전 버전 DB를 흉내 내려고 버전 3부터 더한 테이블을 지운다."""
-    newer = ("post_likers", "like_pastes", "tagged_media", "commenter_usernames", "comments")
+    newer = ("folder_account", "post_likers", "like_pastes", "tagged_media", "commenter_usernames", "comments")
     for table in (*newer, "post_metrics", "posts", "account_metrics", "api_syncs"):
         conn.execute(f"DROP TABLE {table}")
 
@@ -29,6 +30,12 @@ def no_network(monkeypatch):
         raise AssertionError("테스트에서 네트워크를 쓰려고 했습니다")
 
     monkeypatch.setattr(graph_api._OPENER, "open", blocked)
+
+
+@pytest.fixture(autouse=True)
+def no_real_data(monkeypatch, tmp_path):
+    """어떤 테스트도 저장소의 data/를 앱으로 열지 못하게 한다."""
+    monkeypatch.setenv(DATA_ROOT_ENV, str(tmp_path / "root"))
 
 
 @pytest.fixture

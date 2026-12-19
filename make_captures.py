@@ -2,7 +2,7 @@
 
 Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
 
-사용법: python make_captures.py [--step 6|7|8|9] [--data-dir <빈 폴더>]
+사용법: python make_captures.py [--step 6|7|8|9|extra] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -24,12 +24,23 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 
+from instagram_analyzer import graph_api  # noqa: E402
 from instagram_analyzer.db import connect  # noqa: E402
 from instagram_analyzer.import_flow import import_upload  # noqa: E402
-from instagram_analyzer.settings import DATA_DIR_ENV, DEFAULT_DATA_DIR  # noqa: E402
+from instagram_analyzer.settings import (  # noqa: E402
+    DATA_DIR_ENV,
+    DATA_ROOT_ENV,
+    DEFAULT_DATA_DIR,
+)
 from tests.fixtures.export_zip import write_zip  # noqa: E402
-from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME  # noqa: E402
+from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME, FakeGraph  # noqa: E402
 from tests.fixtures.likes import sample_html  # noqa: E402
+from tests.fixtures.two_accounts import (  # noqa: E402
+    FIRST,
+    SECOND,
+    make_accounts,
+    rename_graph,
+)
 from tests.fixtures.two_snapshots import (  # noqa: E402
     AFTER_NAME,
     BEFORE_NAME,
@@ -59,16 +70,17 @@ def _free_port() -> int:
 
 
 @contextmanager
-def running_app(data_dir: Path):
+def running_app(data_dir: Path, env_name: str = DATA_DIR_ENV):
     """가짜 데이터 폴더로 앱을 띄우고 주소를 돌려준다. 끝나면 띄운 것만 종료한다."""
     port = _free_port()
+    env = {k: v for k, v in os.environ.items() if k not in (DATA_DIR_ENV, DATA_ROOT_ENV)}
     process = subprocess.Popen(
         [
             *(sys.executable, "tests/fixtures/run_fake_app.py"),
             *("--server.port", str(port), "--server.headless", "true"),
         ],
         cwd=ROOT,
-        env=os.environ | {DATA_DIR_ENV: str(data_dir)},
+        env=env | {env_name: str(data_dir)},
         stdout=subprocess.DEVNULL,
     )
     url = f"http://127.0.0.1:{port}"
@@ -237,10 +249,49 @@ def take_step_9(page: Page, url: str, after_zip: Path) -> None:
     capture(page, "09-likes-saved.png")
 
 
-STEPS = {6: take_step_6, 7: take_step_7, 8: take_step_8, 9: take_step_9}
+def sidebar_text(page: Page) -> str:
+    return page.get_by_test_id("stSidebarUserContent").inner_text().replace("\n", " | ")
 
 
-def take(step: int, url: str, after_zip: Path) -> None:
+def take_extra(page: Page, url: str, after_zip: Path) -> None:
+    """계정 전환과 정리한 ⋮ 메뉴. 가짜 계정 두 개(tests/fixtures/two_accounts.py)를 쓴다."""
+    page.goto(url)
+    followers = page.get_by_test_id("stMetricValue").first
+    expect(followers).to_have_text("20명", timeout=20_000)
+    menu_button = page.locator(".st-key-account_menu [data-testid=stPopoverButton]")
+    expect(menu_button).to_contain_text(FIRST)
+    print("[첫 계정] 사이드바: " + sidebar_text(page))
+    menu_button.click()
+    other = page.locator("[class*=st-key-choose_] button")
+    expect(other).to_contain_text(SECOND)
+    print("[계정 목록] " + page.get_by_test_id("stPopoverBody").inner_text().replace("\n", " | "))
+    capture(page, "extra-account-menu.png")
+
+    other.click()
+    expect(followers).to_have_text("3명", timeout=20_000)
+    expect(menu_button).to_contain_text(SECOND)
+    expect(page.get_by_test_id("stPopoverBody")).to_have_count(0)  # 고르면 목록이 닫힌다
+    print("[바꾼 계정] 사이드바: " + sidebar_text(page))
+
+    page.get_by_test_id("stMainMenuButton").click()
+    menu = page.get_by_test_id("stMainMenuPopover")
+    expect(menu).to_be_visible()
+    items = menu.locator("[data-testid^=stMainMenuItem-]").all()
+    print("[⋮ 메뉴] " + " | ".join(i.inner_text() for i in items if i.is_visible()))
+    expect(page.get_by_test_id("stAppDeployButton")).to_have_count(0)
+    capture(page, "extra-toolbar-menu.png")
+
+
+STEPS = {
+    "6": take_step_6,
+    "7": take_step_7,
+    "8": take_step_8,
+    "9": take_step_9,
+    "extra": take_extra,
+}
+
+
+def take(step: str, url: str, after_zip: Path) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(
@@ -254,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="가짜 데이터로 화면 캡처 만들기")
     parser.add_argument("--data-dir", type=Path, help="가짜 데이터를 만들 빈 폴더")
     parser.add_argument(
-        "--step", type=int, choices=STEPS, default=max(STEPS), help="캡처할 개발 단계"
+        "--step", choices=STEPS, default="9", help="캡처할 개발 단계"
     )
     args = parser.parse_args(argv)
     # 출력 인코딩(cp949 등)에 없는 글자 때문에 캡처가 멈추지 않게 한다.
@@ -263,6 +314,14 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         data_dir = check_data_dir(args.data_dir or Path(temp) / "data")
         CAPTURES.mkdir(exist_ok=True)
+        if args.step == "extra":
+            graph = FakeGraph()
+            rename_graph(graph, FIRST)
+            graph_api._send = graph.send
+            make_accounts(data_dir, Path(temp))
+            with running_app(data_dir, DATA_ROOT_ENV) as url:
+                take(args.step, url, Path(temp))
+            return 0
         before_zip = write_zip(Path(temp) / BEFORE_NAME, before_files())
         after_zip = write_zip(Path(temp) / AFTER_NAME, after_files())
         with closing(connect(data_dir / "app.db")) as conn:

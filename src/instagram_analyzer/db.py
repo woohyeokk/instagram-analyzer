@@ -3,9 +3,11 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-SCHEMA_VERSION = 5
+from instagram_analyzer.zip_name import zip_username
+
+SCHEMA_VERSION = 6
 
 # 버전 1: 내보내기 ZIP 저장 (3단계)
 _SCHEMA_V1 = (
@@ -210,8 +212,25 @@ _SCHEMA_V5 = (
     """,
 )
 
+# 버전 6: 이 데이터 폴더의 계정. 한 행만 둔다 (docs/db-design.md)
+_SCHEMA_V6 = (
+    """
+    CREATE TABLE folder_account (
+        id       INTEGER PRIMARY KEY CHECK (id = 1),
+        username TEXT NOT NULL
+    )
+    """,
+)
+
 # 버전 n으로 올리는 문장들. 새 DB는 1부터 차례로 모두 실행한다.
-_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5}
+_MIGRATIONS = {
+    1: _SCHEMA_V1,
+    2: _SCHEMA_V2,
+    3: _SCHEMA_V3,
+    4: _SCHEMA_V4,
+    5: _SCHEMA_V5,
+    6: _SCHEMA_V6,
+}
 
 
 class SchemaVersionError(Exception):
@@ -231,10 +250,28 @@ def transaction(conn: sqlite3.Connection) -> Iterator[None]:
         raise
 
 
+def folder_username(conn: sqlite3.Connection) -> str | None:
+    """이 폴더의 계정 아이디. 이름에 아이디가 있는 ZIP을 아직 가져오지 않았으면 None."""
+    row = conn.execute("SELECT username FROM folder_account").fetchone()
+    return row[0] if row else None
+
+
+def set_folder_username(conn: sqlite3.Connection, username: str) -> None:
+    conn.execute("INSERT INTO folder_account (id, username) VALUES (1, ?)", (username,))
+
+
+def _fill_folder_account(conn: sqlite3.Connection) -> None:
+    """버전 6 이전에 가져온 ZIP 가운데 이름에 아이디가 있는 첫 번째 것으로 채운다."""
+    for (file_path,) in conn.execute("SELECT file_path FROM imports ORDER BY id").fetchall():
+        if username := zip_username(PurePosixPath(file_path).name):
+            set_folder_username(conn, username)
+            return
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """DB를 열고, 새 파일이면 스키마를 만들고, 예전 버전이면 최신 버전으로 올린다.
 
-    버전 올리기는 테이블과 열 추가만 하므로 기존 데이터는 그대로다. 쓰기는 transaction()으로 묶는다.
+    버전 올리기는 테이블과 열을 더하기만 하므로 기존 데이터는 그대로다. 쓰기는 transaction()으로 묶는다.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -253,6 +290,8 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
                 for step in range(version + 1, SCHEMA_VERSION + 1):
                     for statement in _MIGRATIONS[step]:
                         conn.execute(statement)
+                    if step == 6:
+                        _fill_folder_account(conn)
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         conn.close()

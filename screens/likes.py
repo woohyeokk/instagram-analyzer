@@ -13,6 +13,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from instagram_analyzer.account_session import data_dir, db_path
 from instagram_analyzer.db import connect
 from instagram_analyzer.import_flow import EXPECTED_ERRORS, error_message
 from instagram_analyzer.likes_paste import Extraction, extract
@@ -29,7 +30,6 @@ from instagram_analyzer.likes_store import (
     save_paste,
 )
 from instagram_analyzer.paste_box import paste_box
-from instagram_analyzer.settings import data_dir, db_path
 from instagram_analyzer.token_store import TokenError, load_token
 
 

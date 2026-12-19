@@ -69,11 +69,12 @@ def saved(data_dir):
     return count, len(list(data_dir.glob("raw/*/likes-*")))
 
 
-def test_without_posts_guides_to_sync(app, data_dir):
+def test_without_posts_guides_to_sync(app, graph, data_dir):
+    connect_token(data_dir, FAKE_TOKEN, NOW)
     at = app()
     assert "가져오기 화면에서 Graph API 새로 받기를 먼저 하세요" in at.info[0].value
     assert not at.selectbox
-    assert not data_dir.exists()
+    assert not (data_dir / "app.db").exists()
 
 
 def test_real_component_is_drawn(with_posts, app):

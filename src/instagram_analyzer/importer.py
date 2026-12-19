@@ -7,9 +7,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from instagram_analyzer.db import transaction
+from instagram_analyzer.db import folder_username, set_folder_username, transaction
 from instagram_analyzer.export_reader import ExportItem, ExportReadError, read_export
 from instagram_analyzer.kst import KST
+from instagram_analyzer.zip_name import ZIP_NAME, zip_username
 
 # 스냅샷마다 전체를 저장하는 섹션
 RELATION_SECTIONS = (
@@ -28,13 +29,24 @@ ACTIVITY_KINDS = {
     "comments": "comment",
 }
 
-_DATE = r"([0-9]{4}-[0-9]{2}-[0-9]{2})"
-_ZIP_NAME = re.compile(rf"instagram-[^-]+-{_DATE}-.+\.zip", re.IGNORECASE)
-_FOLDER_NAME = re.compile(_DATE)
+_FOLDER_NAME = re.compile(r"(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})")
+
+NO_ACCOUNT_IN_NAME = (
+    "파일 이름에서 계정 아이디를 읽지 못해 이 계정의 ZIP인지 확인하지 못했습니다."
+)
 
 
 class ZipLocationError(Exception):
     """ZIP이 data/ 밖에 있을 때 발생한다."""
+
+
+class OtherAccountError(Exception):
+    """이 데이터 폴더의 계정이 아닌 ZIP일 때 발생한다. 메시지에 아이디를 넣지 않는다."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "다른 계정의 ZIP입니다. 사이드바에서 그 계정으로 바꾼 뒤 가져오세요."
+        )
 
 
 @dataclass
@@ -47,13 +59,15 @@ class ImportResult:
     # 새로 저장할 때만 채운다. 관계 섹션에서 저장하지 않은 항목 수
     missing_usernames: dict[str, int] = field(default_factory=dict)
     duplicates: dict[str, int] = field(default_factory=dict)
+    # 파일 이름에 아이디가 없어 어느 계정의 ZIP인지 확인하지 못했다
+    unknown_account: bool = False
 
 
 def _valid_date(match: re.Match[str] | None) -> str | None:
     if not match:
         return None
     try:
-        return date.fromisoformat(match[1]).isoformat()
+        return date.fromisoformat(match["date"]).isoformat()
     except ValueError:
         return None
 
@@ -61,7 +75,7 @@ def _valid_date(match: re.Match[str] | None) -> str | None:
 def snapshot_date_for(zip_path: Path, now: datetime) -> str:
     """기준일: 파일 이름의 날짜 → 상위 폴더 이름 → 가져온 날짜(한국 시간)."""
     return (
-        _valid_date(_ZIP_NAME.fullmatch(zip_path.name))
+        _valid_date(ZIP_NAME.fullmatch(zip_path.name))
         or _valid_date(_FOLDER_NAME.fullmatch(zip_path.parent.name))
         or now.astimezone(KST).date().isoformat()
     )
@@ -163,6 +177,15 @@ def _save_activity(
         )
 
 
+def _check_account(conn: sqlite3.Connection, username: str) -> None:
+    """처음이면 이 폴더의 계정으로 적고, 이미 적힌 계정과 다르면 거부한다."""
+    owner = folder_username(conn)
+    if owner is None:
+        set_folder_username(conn, username)
+    elif owner.lower() != username:
+        raise OtherAccountError
+
+
 def import_zip(
     conn: sqlite3.Connection,
     zip_path: str | Path,
@@ -170,6 +193,8 @@ def import_zip(
     now: datetime | None = None,
 ) -> ImportResult:
     """ZIP 하나를 한 트랜잭션으로 저장한다. 같은 ZIP이면 저장하지 않는다.
+
+    파일 이름의 아이디가 이 폴더의 계정과 다르면 OtherAccountError.
 
     now는 가져온 시각(시간대 포함)이며 생략하면 현재 시각이다.
     """
@@ -188,7 +213,10 @@ def import_zip(
 
     data = read_export(zip_path)
     snapshot_date = snapshot_date_for(zip_path, now)
+    username = zip_username(zip_path.name)
     with transaction(conn):
+        if username:
+            _check_account(conn, username)
         import_id = conn.execute(
             """
             INSERT INTO imports (sha256, file_path, snapshot_date, imported_at)
@@ -201,7 +229,9 @@ def import_zip(
                 now.astimezone(UTC).isoformat(timespec="seconds"),
             ),
         ).fetchone()[0]
-        result = ImportResult(True, import_id, snapshot_date, {})
+        result = ImportResult(
+            True, import_id, snapshot_date, {}, unknown_account=username is None
+        )
         for section in (*RELATION_SECTIONS, *ACTIVITY_KINDS):
             if section not in data.found:
                 continue

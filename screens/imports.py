@@ -15,6 +15,7 @@ from sqlite3 import Connection
 
 import streamlit as st
 
+from instagram_analyzer.account_session import data_dir, db_path, folder_label
 from instagram_analyzer.api_sync import (
     SyncResult,
     result_lines,
@@ -36,8 +37,8 @@ from instagram_analyzer.import_flow import (
     import_upload,
     section_table,
 )
-from instagram_analyzer.settings import data_dir, db_path
-from instagram_analyzer.token_store import StoredToken, TokenError, load_token
+from instagram_analyzer.importer import NO_ACCOUNT_IN_NAME
+from instagram_analyzer.token_store import StoredToken, TokenError, load_token, token_path
 
 
 def run_import(action: Callable[[Connection], ImportReport]) -> None:
@@ -71,6 +72,8 @@ def show_outcome(outcome: ImportReport | str) -> None:
     if not result.is_new:
         st.info(f"{ALREADY_IMPORTED} (기준일 {result.snapshot_date})")
         return
+    if result.unknown_account:
+        st.warning(NO_ACCOUNT_IN_NAME)
     with st.container(border=True):
         st.success(f"새 스냅샷을 가져왔습니다 (기준일 {result.snapshot_date})")
         left, right = st.columns([3, 2])
@@ -106,7 +109,7 @@ def show_upload(folder: Path) -> None:
 
 def show_folder(folder: Path, new_zips: list[Path]) -> None:
     st.subheader("폴더에서 찾기", anchor=False)
-    st.caption("data/raw 폴더에 직접 넣어 둔 ZIP 가운데 아직 가져오지 않은 것입니다.")
+    st.caption(f"{folder_label()}/raw 폴더에 직접 넣어 둔 ZIP 가운데 아직 가져오지 않은 것입니다.")
     if not new_zips:
         st.write("새 ZIP이 없습니다.")
     for path in new_zips:
@@ -142,10 +145,7 @@ def show_sync(folder: Path) -> None:
     except TokenError as error:
         st.error(error_message(error))
         stored = None
-    if stored is None:
-        st.info("설정 화면에서 Graph API 토큰을 저장하면 여기서 새로 받을 수 있습니다.")
-        st.page_link("screens/settings.py", label="설정 화면 열기", icon=":material/settings:")
-    else:
+    if stored:
         st.caption("내 계정 정보와 게시물 전체, 게시물의 댓글·답글, 나를 태그한 게시물을 받습니다.")
         if st.button("Graph API 새로 받기", key="api_sync", icon=":material/sync:"):
             run_sync(folder, stored)
@@ -180,7 +180,9 @@ def main() -> None:
         new_zips = find_new_zips(None, folder)
     show_folder(folder, new_zips)
 
-    show_sync(folder)
+    has_token = token_path(folder).exists()
+    if has_token:
+        show_sync(folder)
 
     st.subheader("ZIP 가져오기 기록", anchor=False)
     if history and history["기준일"]:
@@ -188,10 +190,12 @@ def main() -> None:
     else:
         st.write("아직 가져온 ZIP이 없습니다.")
 
-    st.subheader("Graph API 받은 기록", anchor=False)
-    if syncs and syncs["받은 시각"]:
+    has_syncs = syncs and syncs["받은 시각"]
+    if has_token or has_syncs:
+        st.subheader("Graph API 받은 기록", anchor=False)
+    if has_syncs:
         st.dataframe(syncs, hide_index=True)
-    else:
+    elif has_token:
         st.write("아직 Graph API에서 받은 기록이 없습니다.")
 
 

@@ -18,6 +18,7 @@ from instagram_analyzer.export_reader import SECTION_LABELS, ExportReadError
 from instagram_analyzer.graph_api import GraphApiError
 from instagram_analyzer.importer import (
     ImportResult,
+    OtherAccountError,
     ZipLocationError,
     file_sha256,
     find_import,
@@ -38,6 +39,7 @@ MISSING = "파일 없음"
 EXPECTED_ERRORS = (
     ExportReadError,
     ZipLocationError,
+    OtherAccountError,
     SchemaVersionError,
     GraphApiError,
     TokenError,
@@ -68,6 +70,7 @@ def error_message(error: Exception) -> str:
         (
             ExportReadError,
             ZipLocationError,
+            OtherAccountError,
             SchemaVersionError,
             GraphApiError,
             TokenError,

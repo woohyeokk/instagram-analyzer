@@ -5,12 +5,15 @@
 ## 구조
 
 ```text
-app.py                  진입점. 페이지 목록만 둔다(st.navigation)
+app.py                  진입점. 페이지 목록(st.navigation)과 사이드바
 screens/relations.py    관계 화면 (표시 코드)
 screens/imports.py      가져오기 화면 (표시 코드)
 screens/likes.py        좋아요 붙여넣기 화면 (9단계, docs/likes-design.md)
 src/instagram_analyzer/
-  settings.py           데이터 폴더 위치
+  settings.py           데이터 폴더 위치(환경 변수, 기본 data/)
+  accounts.py           계정 목록, 계정별 폴더, 마지막 계정
+  account_session.py    이 탭이 보고 있는 계정, 계정을 바꿀 때 세션 값 비우기
+  account_menu.py       사이드바 맨 위의 계정 메뉴
   kst.py                저장된 UTC 시각 → 한국 시간 글자
   relation_view.py      관계 화면 데이터: 스냅샷 선택, 카드, 목록, 아이디 변경 쌍
   import_flow.py        가져오기 흐름: ZIP 저장 위치, 가져오기, 비교, 새 ZIP 찾기, 표
@@ -73,6 +76,40 @@ src/instagram_analyzer/
 
 오류 문장에는 파일 이름과 경로를 넣지 않는다. 내보내기 ZIP의 이름에 계정 아이디가 들어 있기 때문이다.
 
+## 계정 전환 (추가 작업)
+
+한 DB에 두 계정의 기록이 섞이면 비교할 수 없으므로 계정마다 데이터 폴더를 나눈다.
+
+```text
+data/                        첫 계정(main). 원래 쓰던 폴더 그대로
+data/accounts/account-2/     추가한 계정. 안쪽 구조(app.db, raw/, secrets/)는 같다
+data/accounts.json           {"accounts": ["account-2"], "last": "main"} — 아이디는 적지 않는다
+```
+
+- **보고 있는 계정**은 `st.session_state`에만 둔다. 모듈 전역 변수에 두면 탭끼리 섞인다. 새 세션은 `last`로 시작하므로 새로고침(F5)해도 마지막으로 고른 계정이 열린다.
+- **계정을 바꾸면** 세션 값을 모두 지운다. 입력칸 이름에 붙는 번호(`ROUNDS`)만 지우지 않고 올린다. 번호를 0으로 되돌리면 같은 이름의 입력칸이 되어 브라우저에 남은 예전 글자가 되살아난다. 새 화면에 이런 번호를 쓰면 `ROUNDS`에도 더한다.
+- 보던 화면은 그대로 두되, 좋아요 화면에서 토큰이 없는 계정으로 바꾸면 관계 화면으로 간다.
+- **계정 이름**은 DB의 `folder_account`(`docs/db-design.md` 버전 6), 없으면 토큰의 아이디, 둘 다 없으면 "새 계정"이다. 둘이 다르면 모든 화면 위에 경고를 보여준다.
+- 동그라미는 아이디 첫 글자와 계정 번호로 정한 색을 CSS로 그린다. 인스타그램에서 사진을 불러오지 않는다.
+- `st.navigation`의 기본 메뉴는 항상 사이드바 맨 위에 그려져 계정 메뉴를 그 위에 둘 수 없다. 그래서 기본 메뉴를 숨기고(`position="hidden"`) `st.page_link`로 직접 그린다.
+- 토큰 파일이 없는 계정에서는 좋아요 붙여넣기 메뉴와 가져오기 화면의 Graph API 부분을 숨긴다. 전에 받은 기록이 있으면 기록 표는 보여준다.
+- `accounts.json`이 깨지면 `data/accounts/`에 있는 폴더로 목록을 다시 만든다.
+- 계정 삭제는 만들지 않았다.
+
+환경 변수 `INSTAGRAM_ANALYZER_DATA_DIR`가 있으면 그 폴더 하나만 쓰고 계정 메뉴를 숨긴다. `INSTAGRAM_ANALYZER_DATA_ROOT`는 `data/` 자리를 통째로 바꾸며 계정 전환도 된다(두 계정 테스트·캡처용).
+
+## ⋮ 메뉴 정리 (추가 작업)
+
+테마 선택(System / Light / Dark)만 남긴다. Streamlit 1.68에서 확인한 내용:
+
+| 방법 | 결과 |
+| --- | --- |
+| `toolbarMode = "viewer"` | Rerun·Clear cache·Deploy는 없어지지만 Print·Record screen이 남는다 |
+| `toolbarMode = "minimal"` | 앱이 정한 메뉴 항목이 없으면 ⋮ 메뉴가 통째로 사라진다 |
+| `minimal` + `menu_items`의 About | 테마 선택과 About만 남는다 → About과 구분선만 CSS로 숨긴다 (사용) |
+
+단축키 R(다시 실행)은 그대로 동작하고, C(캐시 지우기)는 동작하지 않는다.
+
 ## 설정 (.streamlit/config.toml)
 
 | 설정 | 값 | 이유 |
@@ -80,6 +117,7 @@ src/instagram_analyzer/
 | `server.address` | `127.0.0.1` | 이 PC에서만 접속 |
 | `server.maxUploadSize` | `1024`(MB) | 기본 200MB로는 사진이 들어간 내보내기가 막힐 수 있다. 올린 파일은 메모리에 통째로 올라가므로 더 큰 ZIP은 `data/raw`에 직접 넣는다 |
 | `server.showEmailPrompt` | `false` | 첫 실행 때 터미널에서 이메일 입력을 기다리며 멈추지 않게 함. 브라우저는 그대로 자동으로 열린다 |
+| `client.toolbarMode` | `minimal` | ⋮ 메뉴와 Deploy 버튼 정리(위) |
 | `browser.gatherUsageStats` | `false` | 사용 통계를 보내지 않음 |
 
 ## 이번에 넣지 않은 것
@@ -92,3 +130,5 @@ src/instagram_analyzer/
 ## 캡처
 
 `python make_captures.py --step 6`이 `tests/fixtures/two_snapshots.py`의 가짜 ZIP 두 개로 임시 폴더에 데이터를 만들고, 앱을 띄워 `captures/`에 저장한다. 데이터 폴더가 저장소의 `data/`이면 실행을 거부한다.
+
+`--step extra`는 가짜 계정 두 개(`tests/fixtures/two_accounts.py`)로 계정 목록과 정리한 ⋮ 메뉴를 찍는다.

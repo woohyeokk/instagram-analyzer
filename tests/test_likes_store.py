@@ -218,7 +218,7 @@ def test_version_4_db_is_upgraded(data_dir, monkeypatch):
             old.execute("INSERT INTO posts VALUES ('5', '1', NULL, NULL, NULL, 'x', 1, 1)")
             before = list(old.iterdump())
     with closing(connect(path)) as new:
-        assert new.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert new.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert set(before) <= set(new.iterdump())
         assert rows(new, "like_pastes") == []
         assert completion_line(1, list_posts(new)[0]).endswith("(숨겼거나 받지 못함)")

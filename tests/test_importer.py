@@ -37,7 +37,7 @@ def dump(conn):
 
 
 def test_schema_version_and_foreign_keys(conn, data_dir):
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 5
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 6
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     connect(data_dir / "app.db").close()  # 다시 열어도 오류가 없다
     conn.execute("PRAGMA user_version = 99")

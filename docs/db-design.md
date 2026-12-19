@@ -69,9 +69,26 @@ my_activity        내가 한 교류 (누적 기록)
 
 ## 스키마 관리
 
-- `PRAGMA user_version`으로 스키마 버전을 관리한다(현재 버전 5). 버전 1은 이 문서, 버전 2(아이디 변경 후보 테이블)는 `docs/rename-design.md`, 버전 3(Graph API 계정·게시물 테이블)과 버전 4(댓글·댓글 작성자 아이디·태그된 게시물 테이블, `api_syncs` 열 추가)는 `docs/api-design.md`, 버전 5(붙여넣은 좋아요 목록 테이블 `like_pastes`, `post_likers`)는 `docs/likes-design.md` 참고. 예전 버전 DB는 열 때 자동으로 올린다.
+- `PRAGMA user_version`으로 스키마 버전을 관리한다(현재 버전 6). 버전 1은 이 문서, 버전 2(아이디 변경 후보 테이블)는 `docs/rename-design.md`, 버전 3(Graph API 계정·게시물 테이블)과 버전 4(댓글·댓글 작성자 아이디·태그된 게시물 테이블, `api_syncs` 열 추가)는 `docs/api-design.md`, 버전 5(붙여넣은 좋아요 목록 테이블 `like_pastes`, `post_likers`)는 `docs/likes-design.md`, 버전 6(`folder_account`)은 아래 참고. 예전 버전 DB는 열 때 자동으로 올린다.
 - `PRAGMA foreign_keys = ON`.
 - 시각은 모두 UTC ISO 8601 문자열로 저장하고, 화면에 보일 때만 한국 시간으로 바꾼다.
+
+## 버전 6: 이 폴더의 계정 (계정 전환)
+
+계정마다 데이터 폴더와 DB를 따로 두므로(`docs/screen-design.md`), DB 하나에는 계정 하나의 기록만 들어가야 한다.
+
+```text
+folder_account     이 데이터 폴더의 계정. 많아야 한 행
+  id               INTEGER PK, 항상 1
+  username         TEXT NOT NULL   처음 가져온 ZIP 파일 이름의 아이디(소문자)
+```
+
+1. 이름에 아이디가 있는 ZIP을 처음 저장할 때, 같은 트랜잭션에서 적는다. 저장에 실패하면 적지 않는다.
+2. 그 뒤 다른 아이디의 ZIP은 `OtherAccountError`로 거부한다. 확인은 `importer.import_zip` 한 곳에서 하므로 화면, `data/raw`에서 찾기, `import_export.py`가 모두 거친다. 대소문자는 구분하지 않는다.
+3. 이름에서 아이디를 읽지 못하면 저장하고 경고만 보여준다.
+4. 버전 5까지의 DB는 올릴 때 `imports.file_path`를 가져온 순서로 보고, 이름에 아이디가 있는 첫 ZIP으로 채운다. 하나도 없으면 비워 둔다.
+
+한계: 내 계정의 아이디를 바꾸면 새 ZIP의 이름이 달라져 다른 계정으로 보고 거부한다.
 
 ## 이번 단계에서 만들 것
 

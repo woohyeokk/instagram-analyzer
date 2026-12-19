@@ -6,13 +6,14 @@
   card         목록을 보고 있는 카드
 """
 
-import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 
 import streamlit as st
 
+from instagram_analyzer.account_menu import escape_markdown
+from instagram_analyzer.account_session import db_path
 from instagram_analyzer.compare import Snapshot, list_snapshots
 from instagram_analyzer.db import connect
 from instagram_analyzer.import_flow import EXPECTED_ERRORS, error_message
@@ -32,7 +33,6 @@ from instagram_analyzer.relation_view import (
     snapshot_labels,
 )
 from instagram_analyzer.renames import LinkNotFoundError, decide, save_candidates
-from instagram_analyzer.settings import db_path
 
 STATUS_COLORS = {"candidate": "orange", "confirmed": "green", "rejected": "gray"}
 # 카드 버튼: 제목과 큰 숫자를 두 줄로, 카드 높이를 비슷하게 보이게 한다.
@@ -146,8 +146,7 @@ def decide_pair(link_id: int, status: str) -> None:
 
 
 def profile_link(username: str) -> str:
-    text = re.sub(r"([^0-9A-Za-z])", r"\\\1", username)  # 밑줄 등이 서식이 되지 않게
-    return f"[{text}]({profile_url(username)})"
+    return f"[{escape_markdown(username)}]({profile_url(username)})"
 
 
 def show_rename(row: RenameRow, place: str) -> None:
