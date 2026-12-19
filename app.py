@@ -1,6 +1,34 @@
+"""화면 진입점. 페이지는 screens/의 파일로 나누고 여기에는 목록만 둔다.
+
+실행: run_app.bat 또는 python -m streamlit run app.py
+"""
+
+import sys
+from pathlib import Path
+
 import streamlit as st
 
-st.set_page_config(page_title="인스타그램 팔로우·교류 분석")
+SRC = str(Path(__file__).resolve().parent / "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
 
-st.title("인스타그램 팔로우·교류 분석")
-st.write("준비 중")
+st.set_page_config(page_title="인스타그램 팔로우·교류 분석", layout="wide")
+
+# 새 화면(랭킹·지표·설정)은 screens/에 파일을 만들고 여기에 한 줄을 더한다.
+PAGES = [
+    st.Page(
+        "screens/relations.py",
+        title="관계",
+        icon=":material/group:",
+        url_path="relations",
+        default=True,
+    ),
+    st.Page(
+        "screens/imports.py",
+        title="가져오기",
+        icon=":material/upload_file:",
+        url_path="imports",
+    ),
+]
+
+st.navigation(PAGES, expanded=True).run()

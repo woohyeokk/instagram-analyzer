@@ -4,11 +4,12 @@ import hashlib
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from instagram_analyzer.db import transaction
 from instagram_analyzer.export_reader import ExportItem, ExportReadError, read_export
+from instagram_analyzer.kst import KST
 
 # 스냅샷마다 전체를 저장하는 섹션
 RELATION_SECTIONS = (
@@ -27,7 +28,6 @@ ACTIVITY_KINDS = {
     "comments": "comment",
 }
 
-_KST = timezone(timedelta(hours=9))
 _DATE = r"([0-9]{4}-[0-9]{2}-[0-9]{2})"
 _ZIP_NAME = re.compile(rf"instagram-[^-]+-{_DATE}-.+\.zip", re.IGNORECASE)
 _FOLDER_NAME = re.compile(_DATE)
@@ -63,11 +63,11 @@ def snapshot_date_for(zip_path: Path, now: datetime) -> str:
     return (
         _valid_date(_ZIP_NAME.fullmatch(zip_path.name))
         or _valid_date(_FOLDER_NAME.fullmatch(zip_path.parent.name))
-        or now.astimezone(_KST).date().isoformat()
+        or now.astimezone(KST).date().isoformat()
     )
 
 
-def _sha256(path: Path) -> str:
+def file_sha256(path: Path) -> str:
     try:
         with path.open("rb") as file:
             return hashlib.file_digest(file, "sha256").hexdigest()
@@ -77,7 +77,8 @@ def _sha256(path: Path) -> str:
         raise ExportReadError("ZIP 파일을 열 수 없습니다.") from error
 
 
-def _find_import(conn: sqlite3.Connection, sha256: str) -> ImportResult | None:
+def find_import(conn: sqlite3.Connection, sha256: str) -> ImportResult | None:
+    """같은 내용의 ZIP을 이미 가져왔으면 그 결과를, 아니면 None을 돌려준다."""
     row = conn.execute(
         "SELECT id, snapshot_date FROM imports WHERE sha256 = ?", (sha256,)
     ).fetchone()
@@ -175,8 +176,8 @@ def import_zip(
     zip_path = Path(zip_path).resolve()
     now = now or datetime.now(UTC)
 
-    sha256 = _sha256(zip_path)
-    if existing := _find_import(conn, sha256):
+    sha256 = file_sha256(zip_path)
+    if existing := find_import(conn, sha256):
         return existing
     try:
         file_path = zip_path.relative_to(Path(data_dir).resolve()).as_posix()

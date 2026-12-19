@@ -1,2 +1,19 @@
 # instagram-analyzer
 내 인스타그램 팔로우·교류 분석 프로그램
+
+## 실행 (Windows)
+
+처음 한 번만 준비한다.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+그다음부터는 `run_app.bat`을 더블클릭한다. 브라우저가 자동으로 열린다. 직접 실행하려면:
+
+```powershell
+.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+인스타그램에서 받은 "내 정보 다운로드" ZIP(JSON 형식)을 「가져오기」 화면에 끌어다 놓으면 「관계」 화면에서 결과를 볼 수 있다. 데이터는 이 PC의 `data/` 폴더에만 저장된다.

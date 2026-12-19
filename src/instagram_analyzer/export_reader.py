@@ -21,6 +21,20 @@ _URL_LABEL = "URL"
 _USERNAME_LABEL = "사용자 이름"
 _OWNER_TITLE = "소유자"
 
+# ExportData의 필드 이름(= DB의 section) → 화면·명령에 보일 이름
+SECTION_LABELS = {
+    "followers": "팔로워",
+    "following": "팔로잉",
+    "recently_unfollowed": "최근 언팔로우",
+    "pending_follow_requests": "대기 중인 팔로우 요청",
+    "recent_follow_requests": "최근 팔로우 요청",
+    "removed_suggestions": "추천 제거",
+    "blocked": "차단",
+    "liked_posts": "좋아요 누른 게시물",
+    "liked_comments": "좋아요 누른 댓글",
+    "comments": "내가 쓴 댓글",
+}
+
 
 class ExportReadError(Exception):
     """내보내기 ZIP을 읽을 수 없을 때 발생한다. 메시지에 계정 정보를 넣지 않는다."""

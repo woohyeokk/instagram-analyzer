@@ -66,7 +66,7 @@ class Link:
     sections: tuple[str, ...]  # 근거가 된 섹션 (SECTIONS 순서)
 
 
-def _times(
+def follow_times(
     conn: sqlite3.Connection, import_id: int, section: str
 ) -> dict[str, str | None] | None:
     """섹션의 아이디 → 팔로우 시각. 스냅샷에 섹션이 없으면 None."""
@@ -112,8 +112,8 @@ def scan(conn: sqlite3.Connection, before_id: int, after_id: int) -> Scan:
     """두 스냅샷에서 후보를 찾는다. DB에 저장하지 않는다."""
     sections: dict[str, SectionScan | None] = {}
     for section in SECTIONS:
-        before = _times(conn, before_id, section)
-        after = _times(conn, after_id, section)
+        before = follow_times(conn, before_id, section)
+        after = follow_times(conn, after_id, section)
         sections[section] = (
             None if before is None or after is None else _scan_section(before, after)
         )

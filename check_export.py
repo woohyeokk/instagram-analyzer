@@ -9,20 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+from instagram_analyzer import export_reader  # noqa: E402
 from instagram_analyzer.export_reader import ExportReadError, read_export  # noqa: E402
 
-LABELS = {
-    "followers": "팔로워",
-    "following": "팔로잉",
-    "recently_unfollowed": "최근 언팔로우",
-    "pending_follow_requests": "대기 중인 팔로우 요청",
-    "recent_follow_requests": "최근 팔로우 요청",
-    "removed_suggestions": "추천 제거",
-    "blocked": "차단",
-    "liked_posts": "좋아요 누른 게시물",
-    "liked_comments": "좋아요 누른 댓글",
-    "comments": "내가 쓴 댓글",
-}
+LABELS = export_reader.SECTION_LABELS
 
 
 def main() -> int:

@@ -1,0 +1,174 @@
+"""블로그용 화면 캡처를 가짜 데이터로 만든다. 실제 data/는 열지 않는다.
+
+사용법: python make_captures.py [--data-dir <빈 폴더>]
+준비: python -m playwright install chromium
+"""
+
+import argparse
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
+
+from instagram_analyzer.db import connect  # noqa: E402
+from instagram_analyzer.import_flow import import_upload  # noqa: E402
+from instagram_analyzer.settings import DATA_DIR_ENV, DEFAULT_DATA_DIR  # noqa: E402
+from tests.fixtures.export_zip import write_zip  # noqa: E402
+from tests.fixtures.two_snapshots import (  # noqa: E402
+    AFTER_NAME,
+    BEFORE_NAME,
+    RENAMED_BOTH,
+    after_files,
+    before_files,
+)
+
+CAPTURES = ROOT / "captures"
+WIDTH = 1400
+
+
+def check_data_dir(folder: Path) -> Path:
+    """저장소의 data/(안쪽 포함)이거나 비어 있지 않은 폴더면 실행을 거부한다."""
+    folder = folder.resolve()
+    if folder.is_relative_to(DEFAULT_DATA_DIR.resolve()):
+        raise SystemExit("오류: 저장소의 data/ 폴더로는 캡처하지 않습니다.")
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise SystemExit("오류: 캡처용 데이터 폴더는 비어 있어야 합니다.")
+    return folder
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@contextmanager
+def running_app(data_dir: Path):
+    """가짜 데이터 폴더로 앱을 띄우고 주소를 돌려준다. 끝나면 띄운 것만 종료한다."""
+    port = _free_port()
+    process = subprocess.Popen(
+        [
+            *(sys.executable, "-m", "streamlit", "run", "app.py"),
+            *("--server.port", str(port), "--server.headless", "true"),
+        ],
+        cwd=ROOT,
+        env=os.environ | {DATA_DIR_ENV: str(data_dir)},
+        stdout=subprocess.DEVNULL,
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(60):
+            if process.poll() is not None:
+                raise SystemExit("오류: 앱이 시작하지 못했습니다.")
+            try:
+                with urlopen(f"{url}/_stcore/health", timeout=2) as response:
+                    if response.status == 200:
+                        break
+            except (URLError, TimeoutError):
+                pass
+            time.sleep(0.5)
+        else:
+            raise SystemExit("오류: 앱이 응답하지 않습니다.")
+        yield url
+    finally:
+        process.terminate()
+        process.wait(timeout=15)
+
+
+def capture(page: Page, name: str) -> None:
+    """화면 전체가 들어오게 창 높이를 맞춰 찍는다."""
+    expect(page.get_by_test_id("stStatusWidget")).to_have_count(0, timeout=20_000)
+    expect(page.get_by_test_id("stException")).to_have_count(0)
+    page.mouse.move(0, 0)
+    height = page.get_by_test_id("stMainBlockContainer").bounding_box()["height"]
+    page.set_viewport_size({"width": WIDTH, "height": max(700, int(height) + 10)})
+    page.wait_for_timeout(800)  # 창 크기가 바뀐 뒤 표가 다시 그려질 시간
+    page.screenshot(path=CAPTURES / name)
+    print(f"저장: captures/{name}")
+
+
+def card(page: Page, key: str):
+    return page.locator(f".st-key-card_{key} button")
+
+
+def print_cards(page: Page, title: str) -> None:
+    print(f"[{title}]")
+    for button in page.locator("[class*='st-key-card_'] button").all():
+        print("  " + " | ".join(button.inner_text().split("\n")))
+
+
+def take(url: str, after_zip: Path) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(
+            viewport={"width": WIDTH, "height": 1000}, locale="ko-KR", color_scheme="light"
+        )
+        page.goto(f"{url}/imports")
+        page.locator("input[type=file]").set_input_files(after_zip)
+        open_button = page.get_by_role("button", name="관계 화면에서 보기")
+        expect(open_button).to_be_visible(timeout=30_000)
+        print("[가져오기 요약]")
+        print("  " + page.get_by_test_id("stAlert").first.inner_text())
+        for line in page.get_by_test_id("stMain").locator("li").all_inner_texts():
+            print(f"  {line}")
+        capture(page, "06-import.png")
+
+        open_button.click()
+        expect(card(page, "renames")).to_contain_text("후보 2쌍", timeout=20_000)
+        capture(page, "06-relations.png")
+
+        card(page, "new_followers").click()
+        search = page.get_by_label("아이디 검색")
+        search.fill("user2")
+        search.press("Enter")
+        expect(page.get_by_text("4명 표시 / 전체 8명")).to_be_visible()
+        capture(page, "06-list.png")
+
+        card(page, "renames").click()
+        pair = page.locator(".st-key-compared_confirmed_1 button")
+        expect(pair).to_be_enabled()
+        expect(page.get_by_role("link", name=RENAMED_BOTH[0]).first).to_be_visible()
+        print_cards(page, "확정 전")
+        capture(page, "06-renames-before.png")
+
+        pair.click()
+        expect(card(page, "renames")).to_contain_text("확정 1쌍")
+        expect(pair).to_be_disabled()
+        print_cards(page, "확정 후")
+        capture(page, "06-renames-after.png")
+        browser.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="가짜 데이터로 화면 캡처 만들기")
+    parser.add_argument("--data-dir", type=Path, help="가짜 데이터를 만들 빈 폴더")
+    args = parser.parse_args(argv)
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        data_dir = check_data_dir(args.data_dir or Path(temp) / "data")
+        CAPTURES.mkdir(exist_ok=True)
+        before_zip = write_zip(Path(temp) / BEFORE_NAME, before_files())
+        after_zip = write_zip(Path(temp) / AFTER_NAME, after_files())
+        with closing(connect(data_dir / "app.db")) as conn:
+            import_upload(
+                conn, data_dir, BEFORE_NAME, before_zip.read_bytes(), datetime.now(UTC)
+            )
+        with running_app(data_dir) as url:
+            take(url, after_zip)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

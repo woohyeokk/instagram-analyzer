@@ -1,0 +1,14 @@
+# 이 파일은 커밋한다. 토큰 같은 비밀 값은 secrets.toml(커밋 제외)에만 둔다.
+
+[server]
+# 이 PC에서만 접속할 수 있게 한다.
+address = "127.0.0.1"
+# 올릴 수 있는 ZIP 크기(MB). 기본값 200으로는 사진이 들어간 내보내기가 막힐 수 있다.
+# 올린 파일은 통째로 메모리에 올라가므로 더 큰 ZIP은 data/raw에 직접 넣어 가져온다.
+maxUploadSize = 1024
+# 처음 실행할 때 터미널에서 이메일 입력을 기다리며 멈추지 않게 한다.
+showEmailPrompt = false
+
+[browser]
+# 사용 통계를 보내지 않는다.
+gatherUsageStats = false
