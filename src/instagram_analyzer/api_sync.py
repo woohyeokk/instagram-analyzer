@@ -110,7 +110,7 @@ def _fetch(stored: StoredToken) -> _Fetched:
     try:
         tags = get_tag_pages(token, account_id)
     except GraphPermissionError as error:
-        # 지금 토큰 권한으로 태그를 받을 수 있는지 문서로는 알 수 없다. 나머지는 저장한다.
+        # 토큰에 태그 권한이 없을 수 있다. 나머지는 저장한다.
         tags_error = str(error)
     return _Fetched(account, media, comments, replies, tags, tags_error)
 

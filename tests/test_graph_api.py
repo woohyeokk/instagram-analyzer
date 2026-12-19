@@ -338,6 +338,6 @@ def test_version_2_db_is_upgraded(conn, data_dir, load):
     before = list(conn.iterdump())
     conn.close()
     with closing(connect(data_dir / "app.db")) as upgraded:
-        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 5
         assert set(before) <= set(upgraded.iterdump())
         assert sync_table(upgraded)["결과"] == []

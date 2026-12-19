@@ -6,6 +6,7 @@ from instagram_analyzer.token_store import connect_token
 from show_raw_fields import latest_folder, main
 from tests.conftest import NOW
 from tests.fixtures.graph_api import FAKE_TOKEN
+from tests.fixtures.likes import sample_html, sample_text
 
 
 @pytest.fixture(autouse=True)
@@ -51,3 +52,39 @@ def test_folder_choice_and_errors(data_dir, capsys):
     error = capsys.readouterr().err
     assert "comments 파일을 읽을 수 없습니다" in error
     assert "12345" not in error and "비밀" not in error
+
+
+def test_paste_structure_without_values(tmp_path, capsys):
+    html = tmp_path / "likes-18000000000000002-120000.html"
+    html.write_text(sample_html(), encoding="utf-8")
+    assert main([str(html)]) == 0
+    out = capsys.readouterr().out
+    for line in (
+        "<a> 수: 39",
+        "프로필 링크(절대 주소): 30",
+        "프로필 링크(상대 주소): 6",
+        "제외한 주소: 3",
+        "  explore: 1",
+        "서로 다른 아이디 수: 18",
+        "버튼 글자 줄 수: 18",
+        "추출 결과 인원: 18",
+        "표시 이름 있음: 17",
+    ):
+        assert line in out
+    text = tmp_path / "likes-18000000000000002-120000.txt"
+    text.write_text(sample_text(), encoding="utf-8")
+    assert main([str(text)]) == 0
+    out += capsys.readouterr().out
+    assert "추출 결과 인원: 5" in out and "확인 필요: 2" in out
+    for value in ("example", "가짜", "길동", "1800", "http"):
+        assert value not in out
+
+
+def test_paste_errors_hide_file_name(tmp_path, capsys):
+    for name, message in (("likes-123.html", "읽을 수 없습니다"), ("likes-123.zip", ".txt 파일")):
+        (tmp_path / name).write_bytes(b"\xff\xfe")
+        assert main([str(tmp_path / name)]) == 1
+        error = capsys.readouterr().err
+        assert message in error and "123" not in error
+    assert main([str(tmp_path / "likes-123.txt")]) == 1
+    assert "지정한 폴더나 파일이 없습니다" in capsys.readouterr().err

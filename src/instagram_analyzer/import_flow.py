@@ -25,6 +25,7 @@ from instagram_analyzer.importer import (
     snapshot_date_for,
 )
 from instagram_analyzer.kst import format_kst
+from instagram_analyzer.likes_paste import LikesPasteError
 from instagram_analyzer.relation_view import people, recent_note, rename_counts
 from instagram_analyzer.renames import save_candidates
 from instagram_analyzer.token_store import TokenError
@@ -40,6 +41,7 @@ EXPECTED_ERRORS = (
     SchemaVersionError,
     GraphApiError,
     TokenError,
+    LikesPasteError,
     sqlite3.Error,
     OSError,
 )
@@ -63,7 +65,14 @@ def error_message(error: Exception) -> str:
     """사용자에게 보일 한국어 오류. 원래 메시지에 경로가 있을 수 있으면 쓰지 않는다."""
     if isinstance(
         error,
-        (ExportReadError, ZipLocationError, SchemaVersionError, GraphApiError, TokenError),
+        (
+            ExportReadError,
+            ZipLocationError,
+            SchemaVersionError,
+            GraphApiError,
+            TokenError,
+            LikesPasteError,
+        ),
     ):
         return str(error)
     if isinstance(error, sqlite3.Error):

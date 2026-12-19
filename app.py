@@ -30,6 +30,12 @@ PAGES = [
         url_path="imports",
     ),
     st.Page(
+        "screens/likes.py",
+        title="좋아요 붙여넣기",
+        icon=":material/favorite:",
+        url_path="likes",
+    ),
+    st.Page(
         "screens/settings.py",
         title="설정",
         icon=":material/settings:",

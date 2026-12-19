@@ -70,14 +70,19 @@ Instagram Graph API(공식)에서 내 계정 정보와 게시물(7단계), 댓�
 
 ### 확인한 문서와 확인하지 못한 것
 
+**확인한 것 — 실제로 받아 본 결과 (2026-12-19)**
+
+- `caption`은 통합 로그인에서도 게시물에 본문이 있으면 온다. 본문이 없으면 비어 있다(NULL로 저장).
+- 태그는 지금 토큰 권한으로(`pages_read_engagement` 없이) 받아졌다.
+- 태그의 `username`은 태그한 게시물을 올린 사람의 아이디다.
+
+**문서에서 확인한 것과 아직 가정인 것**
+
 2026-12-19에 developers.facebook.com의 Unified login 시작하기·인증, IG User, IG User Media, IG Media, Graph API 결과·오류 처리·변경 기록 문서를 확인했다.
 
 - v27.0, 위 엔드포인트와 필드, 페이징 모양(`next`가 없으면 마지막)은 문서에서 확인했다.
 - `limit`은 게시물 문서에 나오지 않는다. 100을 받아 준다는 것은 가정이다.
-- `caption`은 게시물 문서에 "Facebook Login 방식에서만"이라고 적혀 있다. 통합 로그인에서 오지 않으면 NULL로 저장된다.
 - 게시물 문서는 `instagram_basic` 외에 `pages_read_engagement` 또는 `pages_show_list`도 적고 있다. 통합 로그인에서는 필요 없다고 가정했다. 필요하다면 새로 받기에서 권한 오류가 난다.
-- 태그 문서는 `pages_read_engagement` 권한도 적고 있다. 지금 토큰 권한으로 되는지는 실제로 받아 봐야 안다.
-- 태그의 `username`은 문서 예시에만 있고 누구 아이디인지 설명이 없다. 올린 사람의 아이디로 가정했다.
 - `/{댓글 ID}/replies`에 `limit=50`과, 댓글 응답 안 `replies`의 커서를 이어 쓸 수 있다는 것은 가정이다.
 - 게시물의 `comments_count`에 답글이 포함되는지 확인하지 않았다. 포함된다고 보고 받은 댓글+답글 수와 비교한다.
 - 내가 쓴 댓글에도 `from`이 오는지, 그 ID가 계정 ID와 같은지는 확인하지 못했다.
@@ -160,7 +165,7 @@ commenter_usernames   댓글 작성자가 쓴 아이디
 
 tagged_media       나를 태그한 게시물 한 개 = 한 행. 값은 마지막으로 받은 것
   media_id         TEXT PK
-  owner_username   TEXT     올린 사람의 아이디(가정)
+  owner_username   TEXT     올린 사람의 아이디
   posted_at, permalink, media_type, caption   TEXT
   like_count, comments_count    INTEGER
   first_sync_id, last_sync_id   → api_syncs.id

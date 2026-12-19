@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # 버전 1: 내보내기 ZIP 저장 (3단계)
 _SCHEMA_V1 = (
@@ -182,8 +182,36 @@ _SCHEMA_V4 = (
     "ALTER TABLE api_syncs ADD COLUMN tags_error TEXT",
 )
 
+# 버전 5: 붙여넣은 좋아요 목록 (9단계, docs/likes-design.md)
+_SCHEMA_V5 = (
+    """
+    CREATE TABLE like_pastes (
+        id             INTEGER PRIMARY KEY,
+        media_id       TEXT NOT NULL REFERENCES posts (media_id),
+        sha256         TEXT NOT NULL,
+        raw_path       TEXT NOT NULL,
+        source_kind    TEXT NOT NULL CHECK (source_kind IN ('html', 'text')),
+        pasted_at      TEXT NOT NULL,
+        liker_count    INTEGER NOT NULL,
+        api_like_count INTEGER,
+        api_sync_id    INTEGER REFERENCES api_syncs (id),
+        UNIQUE (media_id, sha256)
+    )
+    """,
+    """
+    CREATE TABLE post_likers (
+        paste_id     INTEGER NOT NULL REFERENCES like_pastes (id),
+        position     INTEGER NOT NULL,
+        username     TEXT NOT NULL,
+        display_name TEXT,
+        method       TEXT NOT NULL CHECK (method IN ('link', 'text_rule')),
+        PRIMARY KEY (paste_id, username)
+    )
+    """,
+)
+
 # 버전 n으로 올리는 문장들. 새 DB는 1부터 차례로 모두 실행한다.
-_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4}
+_MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5}
 
 
 class SchemaVersionError(Exception):

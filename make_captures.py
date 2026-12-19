@@ -2,7 +2,7 @@
 
 Graph API는 가짜 응답으로 바꿔 띄우므로(tests/fixtures/run_fake_app.py) 접속하지 않는다.
 
-사용법: python make_captures.py [--step 6|7|8] [--data-dir <빈 폴더>]
+사용법: python make_captures.py [--step 6|7|8|9] [--data-dir <빈 폴더>]
 준비: python -m playwright install chromium
 """
 
@@ -29,6 +29,7 @@ from instagram_analyzer.import_flow import import_upload  # noqa: E402
 from instagram_analyzer.settings import DATA_DIR_ENV, DEFAULT_DATA_DIR  # noqa: E402
 from tests.fixtures.export_zip import write_zip  # noqa: E402
 from tests.fixtures.graph_api import FAKE_TOKEN, USERNAME  # noqa: E402
+from tests.fixtures.likes import sample_html  # noqa: E402
 from tests.fixtures.two_snapshots import (  # noqa: E402
     AFTER_NAME,
     BEFORE_NAME,
@@ -192,7 +193,51 @@ def take_step_8(page: Page, url: str, after_zip: Path) -> None:
     capture(page, "08-api-sync.png")
 
 
-STEPS = {6: take_step_6, 7: take_step_7, 8: take_step_8}
+def paste_html(page: Page, html: str) -> None:
+    """붙여넣기 칸을 누르고, 가짜 HTML이 든 paste 이벤트를 보낸다(실제 클립보드는 쓰지 않음)."""
+    box = page.get_by_role("textbox", name="좋아요 목록 붙여넣기 칸")
+    box.click()
+    box.evaluate(
+        """(element, html) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData("text/html", html);
+            element.dispatchEvent(new ClipboardEvent(
+                "paste", { clipboardData, bubbles: true, cancelable: true }));
+        }""",
+        html,
+    )
+
+
+def take_step_9(page: Page, url: str, after_zip: Path) -> None:
+    save_token(page, url)
+    sync_and_print(page, url)
+    page.goto(f"{url}/likes")
+    address = page.get_by_label("게시물 주소로 찾기 (선택)")
+    address.fill("https://www.instagram.com/p/example02/")
+    address.press("Enter")
+    paste_html(page, sample_html())
+    rate = page.get_by_text("수집 완료율")
+    expect(rate).to_be_visible(timeout=20_000)
+    print("[미리보기]")
+    print("  " + rate.inner_text())
+    print("  " + page.get_by_text("찾은 사람").inner_text())
+    capture(page, "09-likes-preview.png")
+
+    page.get_by_role("button", name="저장", exact=False).click()
+    saved = page.get_by_text("명을 저장했습니다")
+    expect(saved).to_be_visible(timeout=20_000)
+    print("[저장 후]")
+    print("  " + saved.inner_text())
+    # 표는 canvas로 그려지지만 화면 낭독기용 표에 같은 글자가 있다.
+    expect(page.get_by_test_id("stDataFrame")).to_have_count(1)  # 미리보기 표가 사라진 뒤
+    history = page.get_by_test_id("stDataFrame").locator("tr")
+    expect(history.nth(1)).to_contain_text("HTML", timeout=20_000)
+    for row in history.all():
+        print("  " + " | ".join(row.locator("th, td").all_text_contents()))
+    capture(page, "09-likes-saved.png")
+
+
+STEPS = {6: take_step_6, 7: take_step_7, 8: take_step_8, 9: take_step_9}
 
 
 def take(step: int, url: str, after_zip: Path) -> None:

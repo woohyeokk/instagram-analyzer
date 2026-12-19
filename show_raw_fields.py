@@ -1,7 +1,8 @@
-"""Graph API 원본에 어떤 필드가 몇 개 항목에 있는지만 출력한다. 값은 출력하지 않는다.
+"""저장한 원본의 구조만 출력한다. 값은 출력하지 않는다.
 
-사용법: python show_raw_fields.py [받은 시각 폴더]
-폴더를 주지 않으면 data/raw/api/에서 가장 최근에 받은 폴더를 읽는다.
+사용법: python show_raw_fields.py [받은 시각 폴더 | 좋아요 붙여넣기 원본 파일]
+- 폴더: Graph API 원본의 필드 이름과 개수. 주지 않으면 data/raw/api/에서 가장 최근 폴더
+- 파일: data/raw/<날짜>/likes-….html 또는 .txt의 링크·줄·추출 인원 개수
 """
 
 import argparse
@@ -13,6 +14,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+from instagram_analyzer.likes_paste import extract_html, extract_text  # noqa: E402
 from instagram_analyzer.settings import data_dir  # noqa: E402
 
 EMBEDDED = "comments 안의 replies"
@@ -89,12 +91,54 @@ def report(folder: Path) -> list[str]:
     return lines
 
 
+def paste_report(path: Path) -> list[str]:
+    """붙여넣기 원본의 개수 정보. 아이디·이름·주소·파일 이름(게시물 ID)은 넣지 않는다."""
+    readers = {".html": extract_html, ".txt": extract_text}
+    reader = readers.get(path.suffix.lower())
+    if reader is None:
+        raise RawFieldsError("붙여넣기 원본은 .html이나 .txt 파일이어야 합니다.")
+    try:
+        result = reader(path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError):
+        raise RawFieldsError("붙여넣기 원본을 읽을 수 없습니다.") from None
+    lines = [f"좋아요 붙여넣기 원본 ({result.kind})"]
+    if result.kind == "html":
+        excluded = sorted(result.excluded_links.items())
+        lines += [
+            f"  <a> 수: {result.link_count:,}",
+            f"  프로필 링크(절대 주소): {result.absolute_links:,}",
+            f"  프로필 링크(상대 주소): {result.relative_links:,}",
+            f"  제외한 주소: {sum(count for _, count in excluded):,}",
+            *(f"    {kind}: {count:,}" for kind, count in excluded),
+        ]
+    likers = result.likers
+    return [
+        *lines,
+        f"  서로 다른 아이디 수: {len({liker.username for liker in likers}):,}",
+        f"  글자 줄 수: {result.line_count:,}",
+        f"  버튼 글자 줄 수: {result.button_line_count:,}",
+        f"  추출 결과 인원: {len(likers):,}",
+        f"    표시 이름 있음: {sum(liker.display_name is not None for liker in likers):,}",
+        f"    확인 필요: {sum(liker.needs_check for liker in likers):,}",
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Graph API 원본의 필드 이름과 개수 확인")
-    parser.add_argument("folder", type=Path, nargs="?", help="data/raw/api/<날짜>/<시각> 폴더")
+    parser = argparse.ArgumentParser(description="저장한 원본의 구조와 개수 확인")
+    parser.add_argument(
+        "source",
+        type=Path,
+        nargs="?",
+        help="data/raw/api/<날짜>/<시각> 폴더 또는 likes-….html/.txt 파일",
+    )
     args = parser.parse_args(argv)
     try:
-        folder = args.folder or latest_folder(data_dir() / "raw" / "api")
+        if args.source and not args.source.exists():
+            raise RawFieldsError("지정한 폴더나 파일이 없습니다.")
+        if args.source and args.source.is_file():
+            print("\n".join(paste_report(args.source)))
+            return 0
+        folder = args.source or latest_folder(data_dir() / "raw" / "api")
         if not (folder / "account.json").is_file():
             raise RawFieldsError("account.json이 없습니다. <날짜>/<시각> 폴더를 지정하세요.")
         lines = report(folder)

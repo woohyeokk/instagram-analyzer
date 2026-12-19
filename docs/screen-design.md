@@ -8,6 +8,7 @@
 app.py                  진입점. 페이지 목록만 둔다(st.navigation)
 screens/relations.py    관계 화면 (표시 코드)
 screens/imports.py      가져오기 화면 (표시 코드)
+screens/likes.py        좋아요 붙여넣기 화면 (9단계, docs/likes-design.md)
 src/instagram_analyzer/
   settings.py           데이터 폴더 위치
   kst.py                저장된 UTC 시각 → 한국 시간 글자

@@ -245,7 +245,7 @@ def test_version_3_db_is_upgraded(data_dir, monkeypatch):
             old.execute("INSERT INTO post_metrics VALUES (1, '5', 3, 4)")
             before = {t: old.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
     with closing(connect(path)) as new:
-        assert scalar(new, "PRAGMA user_version") == 4
+        assert scalar(new, "PRAGMA user_version") == db.SCHEMA_VERSION
         after = {t: new.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
         assert after.pop("api_syncs") == [(*before.pop("api_syncs")[0], None, None, None)]
         assert after == before
