@@ -54,6 +54,42 @@ def counts(row):
     return tuple(row.counts.values())
 
 
+def add_relation(conn, import_id, section, name):
+    conn.execute("INSERT INTO accounts (username) VALUES (?) ON CONFLICT DO NOTHING", (name,))
+    conn.execute(
+        """
+        INSERT INTO relation_items (import_id, section, account_id)
+        SELECT ?, ?, id FROM accounts WHERE username = ?
+        """,
+        (import_id, section, name),
+    )
+
+
+def add_snapshot(conn, followers=(), following=(), day="2026-11-30"):
+    import_id = conn.execute(
+        "INSERT INTO imports (sha256, file_path, snapshot_date, imported_at) "
+        "VALUES ((SELECT count(*) FROM imports), '', ?, '')",
+        (day,),
+    ).lastrowid
+    for section, names in (("followers", followers), ("following", following)):
+        conn.execute("INSERT INTO sections VALUES (?, ?, ?)", (import_id, section, len(names)))
+        for name in names:
+            add_relation(conn, import_id, section, name)
+
+
+def last_import(conn):
+    return conn.execute("SELECT max(id) FROM imports").fetchone()[0]
+
+
+def unfollow(conn, name):
+    """최신 스냅샷의 두 목록에서 지운다."""
+    conn.execute(
+        "DELETE FROM relation_items WHERE import_id = ? "
+        "AND account_id = (SELECT id FROM accounts WHERE username = ?)",
+        (last_import(conn), name),
+    )
+
+
 # ---- 기간 ----
 
 
@@ -97,7 +133,7 @@ def test_one_month_counts_and_ranks(filled):
     # 받은 좋아요, 받은 댓글, 태그, 내가 한 좋아요, 내가 한 댓글 / 점수, 순위, 변화
     expected = {
         user(1): ((3, 2, 0, 2, 1), 11, 1, "▲4"),
-        user(5): ((2, 1, 1, 0, 1), 9, 2, "▲8"),
+        user(5): ((2, 1, 1, 0, 1), 9, 2, "▲7"),
         user(2): ((3, 0, 1, 1, 0), 7, 3, "–"),
         user(13): ((1, 1, 1, 0, 0), 6, 4, "NEW"),
         user(24): ((2, 2, 0, 0, 0), 6, 4, "▲1"),
@@ -108,7 +144,7 @@ def test_one_month_counts_and_ranks(filled):
         row = rows[name]
         assert (counts(row), row.score, row.rank) == (values, score, place), name
         assert change_label(row.change) == change, name
-    assert [row.rank for row in ranking.rows] == [1, 2, 3, 4, 4, 6, 7, 8, 8, 8, 8, 12, 12, 12, 12]
+    assert [row.rank for row in ranking.rows] == [1, 2, 3, 4, 4, 6, 7, 8, 8, 8, 8, 12, 12, 12]
     assert {name for name, row in rows.items() if row.both_ways} == {
         user(n) for n in (1, 2, 5, 20)
     }
@@ -137,13 +173,17 @@ def test_confirmed_and_igsid_renames_are_merged(filled):
 
 
 def test_candidate_is_not_merged(filled):
-    rows = by_name(rank(filled))
-    for number in (11, 21):
-        assert counts(rows[user(number)]) == (0, 0, 0, 1, 0)
-        assert rows[user(number)].old_usernames == ()
+    row = by_name(rank(filled))[user(21)]
+    assert (counts(row), row.old_usernames) == ((0, 0, 0, 1, 0), ())
+    # 이전 아이디(11)는 다른 사람으로 보므로 최신 목록에 없어 빠진다
+    assert user(11) not in by_name(rank(filled))
+    add_relation(filled, last_import(filled), "followers", user(11))
+    row = by_name(rank(filled))[user(11)]
+    assert (counts(row), row.old_usernames) == ((0, 0, 0, 1, 0), ())
 
 
 def test_korean_midnight_boundary(filled):
+    add_relation(filled, last_import(filled), "followers", user(17))
     assert counts(by_name(rank(filled))[user(18)]) == (0, 1, 0, 0, 0)  # 11-20 00:00:00
     before = by_name(rank(filled, (ONE_MONTH[1], None)))
     assert counts(before[user(17)]) == (0, 1, 0, 0, 0)  # 11-19 23:59:59
@@ -159,7 +199,7 @@ def test_custom_period_and_all(filled):
     everything = rank(filled, (None, None))
     assert not everything.compared
     assert "변화" not in ranking_table(everything)
-    assert by_name(everything)[user(16)].counts["comments_received"] == 2
+    assert by_name(everything)[user(3)].counts["comments_received"] == 5
 
 
 def test_me_and_liked_comments_are_not_ranked(filled):
@@ -193,15 +233,91 @@ def test_weights(filled):
 
 def test_relations(filled):
     rows = by_name(rank(filled))
-    assert [rows[user(n)].relation for n in (1, 13, 5, 11)] == [
-        "맞팔",
-        "나만 팔로우",
-        "상대만 팔로우",
-        "없음",
+    assert [rows[user(n)].relation for n in (1, 13, 5)] == ["맞팔", "나만 팔로우", "상대만 팔로우"]
+    assert {row.relation for row in rows.values()} == {"맞팔", "나만 팔로우", "상대만 팔로우"}
+
+
+# ---- 팔로우 관계가 없는 사람 빼기 ----
+
+
+def test_unrelated_people_are_left_out(filled):
+    ranking = rank(filled)
+    assert user(11) not in by_name(ranking)
+    assert ranking.unrelated_count == 3  # 이번 구간의 11, 비교 구간의 9·17
+    everything = rank(filled, (None, None))
+    assert not {user(n) for n in (9, 11, 16, 17)} & by_name(everything).keys()
+    assert everything.unrelated_count == 4
+    # 점수가 없으면 세지 않고, 제외 목록에도 있는 사람은 "제외"로만 센다
+    only_tags = dict.fromkeys(ITEMS, 0) | {"tags_received": 1}
+    assert rank(filled, weights=only_tags).unrelated_count == 0
+    ranking = rank(filled, excluded=[user(11), user(17)])
+    assert (ranking.excluded_count, ranking.unrelated_count) == (2, 1)
+
+
+def test_unrelated_person_takes_no_rank(filled):
+    """이번·비교 구간 모두 처음부터 없던 사람처럼 순위를 매긴다(제외 목록과 같은 결과)."""
+    before = by_name(rank(filled))
+    expected = rank(filled, excluded=[user(1)])
+    unfollow(filled, user(1))
+    ranking = rank(filled)
+    assert ranking.rows == expected.rows
+    assert ranking.unrelated_count == 4
+    rows = by_name(ranking)
+    assert (before[user(5)].rank, rows[user(5)].rank) == (2, 1)
+    assert (before[user(5)].previous_rank, rows[user(5)].previous_rank) == (9, 8)
+    assert change_label(rows[user(13)].change) == "NEW"
+
+
+def test_unrelated_person_in_previous_period_only(db):
+    """비교 구간에서 1위였어도 지금 관계가 없으면 앞 순위를 차지하지 않는다."""
+    for _ in range(3):
+        add_tag(db, "example_gone", "2026-11-10T03:00:00+00:00")
+    add_tag(db, "example_a", "2026-11-10T03:00:00+00:00")
+    add_tag(db, "example_a")
+    add_tag(db, "example_b")
+    add_snapshot(db, ["example_gone", "example_a"], day="2026-11-01")  # 전에는 팔로워였다
+    add_snapshot(db, ["example_a"], ["example_b"])
+    ranking = rank(db)
+    assert [(row.username, change_label(row.change)) for row in ranking.rows] == [
+        ("example_a", "–"),
+        ("example_b", "NEW"),
     ]
-    last = filled.execute("SELECT max(id) FROM imports").fetchone()[0]
-    filled.execute("DELETE FROM sections WHERE import_id = ? AND section = 'following'", (last,))
-    assert {row.relation for row in rank(filled).rows} == {""}
+    assert ranking.unrelated_count == 1
+
+
+def test_old_username_in_snapshot_is_related(db):
+    """최신 목록에 이전 아이디로만 있어도 확정 쌍이나 IGSID로 합쳐진 사람은 남는다."""
+    add_sync(db, 1, "2026-12-01")
+    add_sync(db, 2, "2026-12-08")
+    confirm(db, "example_old", "example_new")
+    add_commenter(db, "9", "example_before", 1, 1)
+    add_commenter(db, "9", "example_after", 2, 2)
+    for name in ("example_new", "example_after", "example_stranger"):
+        add_tag(db, name)
+    add_snapshot(db, followers=["example_old"], following=["example_before"])
+    ranking = rank(db)
+    assert {row.username: row.relation for row in ranking.rows} == {
+        "example_old": "상대만 팔로우",  # 표시는 마지막으로 본 아이디다(example_new와 한 사람)
+        "example_after": "나만 팔로우",
+    }
+    assert by_name(ranking)["example_old"].old_usernames == ("example_new",)
+    assert ranking.unrelated_count == 1
+
+
+@pytest.mark.parametrize("missing", ["followers", "following"])
+def test_missing_list_is_unknown(filled, missing):
+    filled.execute(
+        "DELETE FROM sections WHERE import_id = ? AND section = ?", (last_import(filled), missing)
+    )
+    ranking = rank(filled)  # 앞 스냅샷에 두 목록이 있어도 쓰지 않는다
+    assert (ranking.rows, ranking.unrelated_count) == ([], None)
+
+
+def test_no_snapshot_is_unknown_but_empty_lists_are_not(db):
+    add_tag(db, "example_a")
+    assert (rank(db).rows, rank(db).unrelated_count) == ([], None)
+    add_snapshot(db)  # 두 목록이 있고 0명이면 "모름"이 아니다
+    assert (rank(db).rows, rank(db).unrelated_count) == ([], 1)
 
 
 def test_table_and_scope(filled):
@@ -285,6 +401,7 @@ def confirm(conn, old, new):
 
 
 def test_first_and_last_day_are_included(db):
+    names = []
     for name, time in {
         "example_before": "2026-11-19T14:59:59+00:00",
         "example_first": "2026-11-19T15:00:00+00:00",
@@ -293,6 +410,8 @@ def test_first_and_last_day_are_included(db):
         "example_unknown": None,
     }.items():
         add_tag(db, name, time)
+        names.append(name)
+    add_snapshot(db, names)
     assert by_name(rank(db)).keys() == {"example_first", "example_last"}
     assert len(rank(db, (None, None)).rows) == 5  # 날짜를 모르는 기록은 전체에서만 센다
 
@@ -307,6 +426,7 @@ def test_links_and_igsid_join_into_one_person(db):
     add_comment(db, "9", "example_c")
     add_tag(db, "example_a")
     add_tag(db, "EXAMPLE_B")
+    add_snapshot(db, ["example_a"])
     (row,) = rank(db).rows
     assert (row.username, row.old_usernames) == ("example_c", ("example_b", "example_a"))
     assert counts(row) == (0, 1, 2, 0, 0)
@@ -322,6 +442,7 @@ def test_username_taken_over_by_another_person(db):
     for from_id, username in (("9", "example_shared"), ("9", "example_moved"), ("8", "example_shared")):
         add_comment(db, from_id, username)
     add_tag(db, "example_shared")
+    add_snapshot(db, ["example_moved", "example_shared"])
     rows = by_name(rank(db))
     assert counts(rows["example_moved"]) == (0, 2, 0, 0, 0)
     assert counts(rows["example_shared"]) == (0, 1, 1, 0, 0)
@@ -340,15 +461,18 @@ def test_every_own_username_is_removed(db):
     add_sync(db, 1, "2026-12-01", "example_me_old")
     add_sync(db, 2, "2026-12-08")
     db.execute("INSERT INTO folder_account VALUES (1, 'example_me_zip')")
-    for name in ("example_me_old", USERNAME, "example_me_zip", "Example_Me_Token", "example_a"):
+    names = ("example_me_old", USERNAME, "example_me_zip", "example_me_token", "example_a")
+    for name in names:
         add_tag(db, name)
-    assert by_name(rank(db, mine=["example_me_token"])).keys() == {"example_a"}
+    add_snapshot(db, names)
+    assert by_name(rank(db, mine=["Example_Me_Token"])).keys() == {"example_a"}
 
 
 def test_unknown_commenter_is_reported(db):
     add_comment(db, None, None)
     add_comment(db, "7", None)
     add_comment(db, None, "example_a")
+    add_snapshot(db, ["example_a"])
     ranking = rank(db)
     assert [row.username for row in ranking.rows] == ["example_a"]
     assert "작성자를 알 수 없는 댓글 2개는 세지 않음" in scope_lines(ranking.scope)
@@ -358,6 +482,7 @@ def test_empty_db(conn):
     assert not has_interactions(conn)
     ranking = rank(conn)
     assert ranking.rows == [] and ranking.excluded_count == 0
+    assert ranking.unrelated_count is None
     assert scope_lines(ranking.scope)[2:] == [
         "마지막 ZIP 기준일: 없음",
         "마지막 Graph API 받은 시각: 없음",

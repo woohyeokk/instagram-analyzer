@@ -71,21 +71,21 @@ def test_ranking_screen(filled, open_page):
     shown = texts(at)
     assert "**이번 구간** 2026-11-20 ~ 2026-12-19 · **비교 구간** 2026-10-20 ~ 2026-11-19" in shown
     assert "붙여넣은 게시물 6개 / 전체 게시물 9개만 반영" in shown
-    assert "15명 표시 / 전체 15명 · 제외 0명" in shown
+    assert "14명 표시 / 전체 14명 · 제외 0명 · 팔로우 관계 없음 3명" in shown
     table = at.dataframe[0].value
     assert list(table["순위"][:5]) == [1, 2, 3, 4, 4]
-    assert list(table["변화"][:3]) == [4, 8, 0]
+    assert list(table["변화"][:3]) == [4, 7, 0]
     assert names(at)[:3] == [user(1), user(5), user(2)]
 
     rerun(at.text_input(key="ranking_search").set_value("user2"))
-    assert "4명 표시 / 전체 15명" in texts(at)
+    assert "4명 표시 / 전체 14명" in texts(at)
 
 
 def test_period_choices(filled, open_page):
     at = open_page("ranking")
     rerun(at.segmented_control(key="ranking_period").set_value("3M"))
     assert "**이번 구간** 2026-09-20 ~ 2026-12-19" in texts(at)
-    assert names(at)[0] == user(1) and len(names(at)) == 20
+    assert names(at)[0] == user(1) and len(names(at)) == 16
 
     rerun(at.segmented_control(key="ranking_period").set_value("전체"))
     assert "순위 변화는 비교하지 않습니다" in texts(at)
@@ -102,6 +102,7 @@ def test_period_choices(filled, open_page):
     assert not at.dataframe
     rerun(at.date_input(key="ranking_days").set_value((date(2026, 1, 1), date(2026, 1, 2))))
     assert "점수가 있는 사람이 없습니다" in at.info[0].value
+    assert "제외 0명 · 팔로우 관계 없음 0명" in texts(at)
 
 
 def test_guide_without_data(open_page, graph, data_dir):
@@ -113,6 +114,27 @@ def test_guide_without_data(open_page, graph, data_dir):
     connect(data_dir / "app.db").close()  # DB는 있지만 교류가 없을 때
     rerun(at)
     assert "아직 교류 기록이 없습니다" in at.info[0].value
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "DELETE FROM sections WHERE section = 'following' "
+        "AND import_id = (SELECT max(id) FROM imports)",
+        "DELETE FROM imports",
+    ],
+)
+def test_guide_without_relations(filled, open_page, data_dir, missing):
+    """관계를 알 수 없으면 0명이라고 하지 않고 ZIP을 먼저 가져오라고 한다."""
+    with closing(connect(data_dir / "app.db")) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(missing)
+    at = open_page("ranking")
+    assert at.info[0].value == (
+        "팔로우 관계를 확인할 수 있는 ZIP(팔로워·팔로잉 포함)을 먼저 가져오세요."
+    )
+    assert not at.dataframe
+    assert "명 표시" not in texts(at) and "관계 없음" not in texts(at)
 
 
 def test_ranking_is_hidden_without_token(graph, tmp_path):

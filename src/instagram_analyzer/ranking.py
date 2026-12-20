@@ -6,7 +6,7 @@
 import sqlite3
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -55,7 +55,7 @@ class Row:
     previous_rank: int | None  # 앞 구간에 점수가 없었거나 비교하지 않으면 None
     username: str
     old_usernames: tuple[str, ...]
-    relation: str  # 알 수 없으면 빈칸
+    relation: str
     counts: dict[str, int]  # ITEMS의 key → 값
     score: int
 
@@ -87,6 +87,8 @@ class Ranking:
     rows: list[Row]
     compared: bool  # 앞 구간과 비교했는지
     excluded_count: int  # 제외 목록의 사람 수
+    # 점수가 있지만 팔로우 관계가 없어 뺀 사람 수. 관계를 알 수 없으면 None이고 rows도 비어 있다.
+    unrelated_count: int | None
     scope: Scope
 
 
@@ -199,15 +201,15 @@ def _ranks(scores: dict[Person, int]) -> dict[Person, int]:
     return {person: first[score] for person, score in scores.items()}
 
 
-def _relations(conn: sqlite3.Connection, people: People):
-    """사람 → 최신 스냅샷의 관계를 돌려주는 함수."""
+def _relations(conn: sqlite3.Connection, people: People) -> Callable[[Person], str] | None:
+    """사람 → 최신 스냅샷의 관계를 돌려주는 함수. 스냅샷이나 두 목록 중 하나라도 없으면 None."""
     snapshots = list_snapshots(conn)
     sections = [
         follow_times(conn, snapshots[-1].id, name) if snapshots else None
         for name in ("followers", "following")
     ]
     if None in sections:
-        return lambda person: ""
+        return None
     followers, following = ({people.by_name(name) for name in names} for names in sections)
     labels = {
         (True, True): MUTUAL,
@@ -253,11 +255,18 @@ def load_ranking(
     excluded: Iterable[str] = (),
     my_usernames: Iterable[str] = (),
 ) -> Ranking:
-    """period의 순위를 previous와 비교한다. period가 None이면 전체, previous가 None이면 비교 없음."""
+    """period의 순위를 previous와 비교한다. period가 None이면 전체, previous가 None이면 비교 없음.
+
+    최신 스냅샷에 팔로우 관계가 있는 사람만 넣는다. 비교 구간도 같은 스냅샷으로 거른다.
+    """
     people = People(conn)
     comments, unknown_comments = _comments(conn, people)
     mine = _my_people(conn, people, my_usernames)
     skipped = {people.by_name(name) for name in excluded} - mine
+    scope = _scope(conn, unknown_comments)
+    relation = _relations(conn, people)
+    if relation is None:
+        return Ranking([], previous is not None, len(skipped), None, scope)
     events = [
         *_received_likes(conn, people),
         *comments,
@@ -265,11 +274,15 @@ def load_ranking(
         *_my_activity(conn, people),
     ]
     events = [event for event in events if event[0] not in mine and event[0] not in skipped]
+    unrelated = [event for event in events if relation(event[0]) == NO_RELATION]
+    events = [event for event in events if relation(event[0]) != NO_RELATION]
+    unrelated_people = _scores(_count(unrelated, period), weights).keys()
+    if previous:
+        unrelated_people |= _scores(_count(unrelated, previous), weights).keys()
 
     counts = _count(events, period)
     scores = _scores(counts, weights)
     previous_ranks = _ranks(_scores(_count(events, previous), weights)) if previous else {}
-    relation = _relations(conn, people)
     rows = []
     for person, rank in _ranks(scores).items():
         username, *old = people.usernames(person)
@@ -285,9 +298,7 @@ def load_ranking(
             )
         )
     rows.sort(key=lambda row: (row.rank, row.username))
-    return Ranking(
-        rows, previous is not None, len(skipped), _scope(conn, unknown_comments)
-    )
+    return Ranking(rows, previous is not None, len(skipped), len(unrelated_people), scope)
 
 
 # ---- 화면에 보일 문장과 표 ----

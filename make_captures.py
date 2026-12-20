@@ -295,7 +295,10 @@ def print_rankings(data_dir: Path) -> None:
             table = ranking_table(ranking)
             table["변화"] = [change_label(change) for change in table["변화"]]
             table["아이디"] = [url.split("/")[-2] for url in table["아이디"]]
-            print(f"[{label}] {periods[0]} (비교 {periods[1]}) · {len(ranking.rows)}명")
+            print(
+                f"[{label}] {periods[0]} (비교 {periods[1]}) · {len(ranking.rows)}명"
+                f" · 팔로우 관계 없음 {ranking.unrelated_count}명"
+            )
             print("  " + " | ".join(table))
             for row in list(zip(*table.values(), strict=True))[:5]:
                 print("  " + " | ".join(map(str, row)))

@@ -95,17 +95,25 @@ def show_guide() -> None:
 
 
 def show_table(ranking: Ranking) -> None:
-    excluded = f" · 제외 {ranking.excluded_count:,}명"
+    if ranking.unrelated_count is None:
+        st.info("팔로우 관계를 확인할 수 있는 ZIP(팔로워·팔로잉 포함)을 먼저 가져오세요.")
+        st.page_link(
+            "screens/imports.py", label="가져오기 화면 열기", icon=":material/upload_file:"
+        )
+        return
+    left_out = (
+        f"제외 {ranking.excluded_count:,}명 · 팔로우 관계 없음 {ranking.unrelated_count:,}명"
+    )
     if not ranking.rows:
         st.info("이 기간에는 점수가 있는 사람이 없습니다.")
-        st.caption(excluded.removeprefix(" · "))
+        st.caption(left_out)
         return
     search = st.text_input(
         "아이디 검색", key="ranking_search", placeholder="일부만 입력해도 됩니다"
     )
     table = ranking_table(ranking, search)
     shown = len(table["순위"])
-    st.caption(f"{shown:,}명 표시 / 전체 {len(ranking.rows):,}명{excluded}")
+    st.caption(f"{shown:,}명 표시 / 전체 {len(ranking.rows):,}명 · {left_out}")
     frame = pd.DataFrame(table)
     st.dataframe(
         frame.style.format({"변화": change_label}) if ranking.compared else frame,
